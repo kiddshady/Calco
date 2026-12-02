@@ -14,6 +14,10 @@
 .cc-link { cursor: var(--py-cur-mano, pointer); transition: color var(--py-dur) var(--py-e3); }
 .cc-link:hover { color: var(--a3); }
 .cc-lienzo.varita { cursor: crosshair; }
+/* El rail de Pyrite mide 96: «Abrir carpeta» no entra con su margen. Calco lo lleva a 104. */
+.py-body { grid-template-columns: 104px minmax(0, 1fr); }
+.py-rail__top .py-btn, .py-nav { width: 95px; }
+.py-rail__top .py-btn + .py-btn { margin-top: 2px; }
 
 /* El aviso de versión nueva en la barra de abajo. Botón sin la piel de botón: fondo y borde
    propios en cero, si no hereda el biselado gris del navegador. */

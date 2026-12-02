@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld('pyrite', {
   calco: {
     guardar: (bytes) => call('calco:guardar', bytes),
     mostrar: (file) => call('calco:mostrar', file),
+    carpeta: () => call('calco:carpeta'),
     umbral: (file) => call('calco:umbral', file),
     copiar: (bytes) => call('calco:copiar', bytes),
     portapapeles: () => call('calco:portapapeles'),

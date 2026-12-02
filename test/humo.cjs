@@ -263,6 +263,9 @@ async function correr() {
     ok('de 1080×1920', t.width === 1080 && t.height === 1920, JSON.stringify(t));
     if (CAPTURAS) fs.copyFileSync(path.join(SALIDA, jpg), path.join(CAPTURAS, 'exportada.jpg'));
   }
+  // No se toca: abriría una ventana del Explorador en tu pantalla.
+  ok('el rail ofrece Abrir carpeta, con su ícono', await js(`const b = document.getElementById('btn-carpeta'); return b?.textContent === 'Abrir carpeta' && !!b.querySelector('.py-ico[data-i="carpeta"]') && typeof window.pyrite.calco.carpeta === 'function'`));
+  ok('los dos botones del rail entran enteros', await js(`return [...document.querySelectorAll('.py-rail__top .py-btn')].every(b => b.scrollWidth <= b.clientWidth)`), await js(`return JSON.stringify([...document.querySelectorAll('.py-rail__top .py-btn')].map(b => [b.scrollWidth, b.clientWidth]))`));
   ok('la cabecera muestra la última', /calco_\d{8}_\d{6}\.jpg/.test(await js(`return document.getElementById('st-ultimo').textContent`)));
   ok('mandar un archivo ajeno se rechaza', await js(`try { await window.pyrite.calco.umbral('C:\\\\Windows\\\\notepad.exe'); return false; } catch { return true; }`));
 

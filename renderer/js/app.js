@@ -46,6 +46,7 @@ Icons.add7('copiar', ['####...', '#..#...', '#.#####', '###...#', '..#...#', '..
 Icons.add7('bajar', ['...#...', '...#...', '.#.#.#.', '..###..', '#..#..#', '#.....#', '#######']);
 Icons.add7('tijera', ['#.....#', '.#...#.', '..#.#..', '...#...', '..#.#..', '##...##', '##...##']);
 Icons.add7('varita', ['....#..', '...###.', '....#..', '...#...', '..#....', '.#.....', '#......']);
+Icons.add7('carpeta', ['.......', '###....', '#..####', '#.....#', '#.....#', '#.....#', '#######']);
 Icons.add7('duplicar', ['.......', '####...', '#..####', '#..#..#', '####..#', '...#..#', '...####']);
 
 /* ── Historial: deshacer y rehacer ───────────────────────────────────────── */
@@ -1022,6 +1023,7 @@ async function arrancar() {
     if (item) Router.go(item.dataset.view);
   });
   $('btn-abrir').addEventListener('click', () => elegirArchivo(true));
+  $('btn-carpeta').addEventListener('click', () => puente.calco.carpeta().catch(err => avisar(`No se pudo abrir la carpeta: ${err.message}`, 'error')));
   cablearSoltar();
   cablearTeclado();
   pintarAtajos();

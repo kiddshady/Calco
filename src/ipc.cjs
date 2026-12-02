@@ -114,6 +114,13 @@ function propio(file) {
 function registerCalco() {
   handle('calco:guardar', (bytes) => guardar(bytes));
   handle('calco:mostrar', (file) => { shell.showItemInFolder(propio(file)); return true; });
+  // La carpeta de salida en el Explorador. Se crea si todavía no se exportó nada.
+  handle('calco:carpeta', async () => {
+    await fsp.mkdir(carpetaSalida(), { recursive: true });
+    const error = await shell.openPath(carpetaSalida());
+    if (error) throw new Error(error);
+    return true;
+  });
   handle('calco:umbral', (file) => {
     const f = propio(file);
     if (!fs.existsSync(UMBRAL)) throw new Error('no encontré Umbral instalada');
