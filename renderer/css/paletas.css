@@ -1,0 +1,31 @@
+/* Generado por tools/paletas.mjs desde src/paletas.json. No editar a mano. */
+
+:root, :root[data-pal="rodocrosita"] { --n0: #0b070d; --n1: #150e18; --n2: #201624; --n3: #2d2033; --n4: #3e2d46; --n5: #574262; --n6: #a08aa8; --n7: #c2b0c8; --n8: #f0e8f2; --a0: #4d0f35; --a1: #941f63; --a2: #e0408f; --a3: #f97cba; --a4: #ffd0e8; --r1: #7e2a1c; --r2: #e0563a; --r3: #f7a48c; --e1: #13605e; --e2: #2fbfae; --e3: #a0f0e2; --i1: #1d4f86; --i2: #3f9ae0; --i3: #a6d6f8; }
+:root[data-pal="pirita"] { --n0: #0a0911; --n1: #13121d; --n2: #1c1b2b; --n3: #27283b; --n4: #363951; --n5: #4c5371; --n6: #8a94b3; --n7: #aab4cd; --n8: #e6e9f2; --a0: #47291a; --a1: #8a5a22; --a2: #c8922e; --a3: #ecc04a; --a4: #fbe89a; --r1: #7e2536; --r2: #d9485a; --r3: #f79a94; --e1: #1e6650; --e2: #3fb37a; --e3: #a4eba9; --i1: #2a4788; --i2: #4f86d9; --i3: #a3cdf6; }
+:root[data-pal="malaquita"] { --n0: #060c0b; --n1: #0d1615; --n2: #142220; --n3: #1d2f2c; --n4: #29423d; --n5: #3c5e56; --n6: #72a092; --n7: #a7cbbc; --n8: #e3f2ea; --a0: #0f3b2c; --a1: #1a6b48; --a2: #2fa866; --a3: #63d98a; --a4: #c2f7c0; --r1: #7a2a30; --r2: #d6524f; --r3: #f5a08f; --e1: #5b5a1c; --e2: #b9b03a; --e3: #ece58a; --i1: #1f5270; --i2: #3f97c4; --i3: #a0d8ee; }
+:root[data-pal="amatista"] { --n0: #0a0710; --n1: #140f1c; --n2: #1e172a; --n3: #2b213b; --n4: #3c2f52; --n5: #554572; --n6: #9a8dbd; --n7: #baafd4; --n8: #ebe6f5; --a0: #381c66; --a1: #6535b0; --a2: #9a66e6; --a3: #bd96f5; --a4: #e4d3fc; --r1: #7e2440; --r2: #db4a6b; --r3: #f79bab; --e1: #1e6658; --e2: #3fb38f; --e3: #a4ebcb; --i1: #2a3f88; --i2: #4f78d9; --i3: #a3c2f6; }
+
+/* Tinta de los íconos de varios tonos: cada clase es una ranura. */
+.py-pix .n0 { fill: var(--n0); }
+.py-pix .n1 { fill: var(--n1); }
+.py-pix .n2 { fill: var(--n2); }
+.py-pix .n3 { fill: var(--n3); }
+.py-pix .n4 { fill: var(--n4); }
+.py-pix .n5 { fill: var(--n5); }
+.py-pix .n6 { fill: var(--n6); }
+.py-pix .n7 { fill: var(--n7); }
+.py-pix .n8 { fill: var(--n8); }
+.py-pix .a0 { fill: var(--a0); }
+.py-pix .a1 { fill: var(--a1); }
+.py-pix .a2 { fill: var(--a2); }
+.py-pix .a3 { fill: var(--a3); }
+.py-pix .a4 { fill: var(--a4); }
+.py-pix .r1 { fill: var(--r1); }
+.py-pix .r2 { fill: var(--r2); }
+.py-pix .r3 { fill: var(--r3); }
+.py-pix .e1 { fill: var(--e1); }
+.py-pix .e2 { fill: var(--e2); }
+.py-pix .e3 { fill: var(--e3); }
+.py-pix .i1 { fill: var(--i1); }
+.py-pix .i2 { fill: var(--i2); }
+.py-pix .i3 { fill: var(--i3); }

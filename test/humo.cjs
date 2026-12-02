@@ -1,0 +1,244 @@
+'use strict';
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Humo: Calco de verdad, arrancada y usada.
+
+       npm run humo                 corre los casos
+       npm run humo -- --capturas   además deja PNGs en .capturas/
+
+   Usa main.cjs tal cual, con una carpeta de datos temporal y otra de salida
+   temporal (no toca data/ ni tus Imágenes). La ventana se ve en pantalla unos
+   segundos y se cierra sola: Chromium no recompone una ventana oculta, y acá
+   las capturas son parte del test.
+
+   No prueba Copiar ni Pegar: las dos pisarían tu portapapeles de verdad.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const { app, BrowserWindow, nativeImage } = require('electron');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'calco-humo-'));
+const SALIDA = path.join(DIR, 'salida');
+process.env.CALCO_DATA = DIR;
+process.env.CALCO_SALIDA = SALIDA;
+const CAPTURAS = process.argv.includes('--capturas') ? path.join(__dirname, '..', '.capturas') : null;
+if (CAPTURAS) fs.mkdirSync(CAPTURAS, { recursive: true });
+
+// Si la ventana se cierra antes de tiempo, Electron termina solo y con código 0:
+// el test quedaría incompleto y "pasando". Nace en 1 y solo el resumen lo baja.
+process.exitCode = 1;
+
+let pass = 0; let fail = 0;
+const ok = (n, c, x = '') => { if (c) { pass++; console.log(`  ok   ${n}`); } else { fail++; console.log(`  FALLA ${n} ${x}`); } };
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const consola = [];
+app.on('browser-window-created', (_e, w) => {
+  w.webContents.on('console-message', (e) => {
+    const nivel = typeof e.level === 'number' ? ['debug', 'info', 'warning', 'error'][e.level] : e.level;
+    if (nivel === 'warning' || nivel === 'error') consola.push(`${nivel}: ${e.message}`);
+  });
+});
+
+require('../main.cjs');
+
+/** @type {BrowserWindow} */
+let win;
+const js = (codigo) => win.webContents.executeJavaScript(`(async () => { ${codigo} })()`, true);
+
+/** Bloques z×z de píxeles reales que no son de un solo color, sin contar el lienzo (que es una foto). */
+async function fueraDeGrilla(nombre) {
+  const z = await js('return Pyrite.escala()');
+  const r = await js(`const c = document.getElementById('cc-lienzo'); if (!c) return null; const b = c.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom];`);
+  // El lienzo con su contorno y su sombra dura, en píxeles reales.
+  const fuera = r ? r.map((v, i) => Math.round(v * z) + (i < 2 ? -2 * z : 4 * z)) : null;
+  await win.webContents.capturePage();   // la primera captura puede salir vacía
+  await dormir(250);
+  const img = await win.webContents.capturePage();
+  if (CAPTURAS && nombre) fs.writeFileSync(path.join(CAPTURAS, `${nombre}.png`), img.toPNG());
+  const { width, height } = img.getSize();
+  const px = img.toBitmap();   // BGRA
+  let malos = 0; let primero = '';
+  for (let y = 0; y + z <= height; y += z) {
+    for (let x = 0; x + z <= width; x += z) {
+      if (fuera && x >= fuera[0] && x < fuera[2] && y >= fuera[1] && y < fuera[3]) continue;
+      const o = (y * width + x) * 4;
+      let parejo = true;
+      for (let j = 0; j < z && parejo; j++) {
+        for (let i = 0; i < z && parejo; i++) {
+          const p = ((y + j) * width + x + i) * 4;
+          if (Math.abs(px[p] - px[o]) > 2 || Math.abs(px[p + 1] - px[o + 1]) > 2 || Math.abs(px[p + 2] - px[o + 2]) > 2) parejo = false;
+        }
+      }
+      if (!parejo) { malos++; if (!primero) primero = `(${x}, ${y})`; }
+    }
+  }
+  return { malos, primero, width, height, z };
+}
+
+async function ir(vista) {
+  await js(`document.querySelector('.py-nav[data-view="${vista}"]').click()`);
+  await dormir(450);   // el relevo dura 120 ms; el margen es para que el calco salga del DOM
+}
+
+/** Del documento de la story (1080×1920) a coordenadas de ventana para mandar el mouse. */
+async function enPantalla(dx, dy) {
+  const [x, y] = await js(`const b = document.getElementById('cc-lienzo').getBoundingClientRect();
+    return [b.left + ${dx} / 1080 * b.width, b.top + ${dy} / 1920 * b.height];`);
+  const z = win.webContents.getZoomFactor();
+  return [Math.round(x * z), Math.round(y * z)];
+}
+async function arrastrar([x0, y0], [x1, y1], pasos = 8) {
+  const wc = win.webContents;
+  wc.sendInputEvent({ type: 'mouseMove', x: x0, y: y0 });
+  wc.sendInputEvent({ type: 'mouseDown', x: x0, y: y0, button: 'left', clickCount: 1 });
+  for (let i = 1; i <= pasos; i++) {
+    wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x0 + ((x1 - x0) * i) / pasos), y: Math.round(y0 + ((y1 - y0) * i) / pasos), button: 'left' });
+    await dormir(20);
+  }
+  wc.sendInputEvent({ type: 'mouseUp', x: x1, y: y1, button: 'left', clickCount: 1 });
+  await dormir(120);
+}
+const tecla = async (keyCode, modifiers = []) => {
+  win.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+  win.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+  await dormir(450);
+};
+
+// Imágenes de prueba armadas en el renderer: una "pared" de fondo y un meme apaisado.
+const FABRICA = `
+  const hacer = async (w, h, a, b, texto) => {
+    const o = new OffscreenCanvas(w, h), g = o.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, a); gr.addColorStop(1, b);
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,255,255,.25)'; for (let i = 0; i < 9; i++) g.fillRect(i * w / 9, 0, 3, h);
+    g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 8; g.font = 'bold ' + Math.round(h / 6) + 'px Impact';
+    g.textAlign = 'center'; g.strokeText(texto, w / 2, h * 0.85); g.fillText(texto, w / 2, h * 0.85);
+    return o.convertToBlob();
+  };`;
+
+async function correr() {
+  for (let i = 0; i < 100 && !win; i++) { win = BrowserWindow.getAllWindows()[0]; await dormir(50); }
+  let lista = false;
+  for (let i = 0; i < 120 && !lista; i++) {
+    lista = await js(`return !!window.Pyrite && !document.getElementById('boot-splash') && !!document.getElementById('cc-lienzo')`).catch(() => false);
+    if (!lista) await dormir(100);
+  }
+
+  console.log('\n1. Arranque');
+  ok('la app monta en el editor y el splash se va', lista, await js(`return document.getElementById('boot-nombre')?.textContent || 'sin splash'`).catch((e) => e.message));
+  if (!lista) { console.log(`       consola: ${consola.join(' · ') || '(vacía)'}`); return; }
+  win.setContentSize(1360, 880);
+  await dormir(700);
+  const escala = await js('return { dpr: devicePixelRatio, w: innerWidth, h: innerHeight, z: Pyrite.escala() }');
+  ok('cada píxel lógico son 2×2 reales', escala.dpr === 2 && escala.z === 2, JSON.stringify(escala));
+  ok('la ventana mide 680×440 lógicos', escala.w === 680 && escala.h === 440, JSON.stringify(escala));
+  ok('con el lienzo vacío se ofrece abrir una foto', await js(`return !!document.getElementById('cc-vacio')`));
+  const lz = await js(`const c = document.getElementById('cc-lienzo'); return { cw: c.getBoundingClientRect().width, ch: c.getBoundingClientRect().height, w: c.width, h: c.height }`);
+  ok('el lienzo es 9:16 y su canvas mide en píxeles reales', Math.abs(lz.cw / lz.ch - 9 / 16) < 0.01 && lz.w === lz.cw * 2 && lz.h === lz.ch * 2, JSON.stringify(lz));
+  ok('ninguna caja entre dos píxeles', (await js('return Pyrite.auditar().fuera')) === 0, JSON.stringify(await js('return Pyrite.auditar().muestra')));
+  const g0 = await fueraDeGrilla(CAPTURAS && 'vacio');
+  ok('la interfaz es una grilla pareja de 2×2', g0.malos === 0, `${g0.malos} bloques, el primero en ${g0.primero}`);
+
+  console.log('\n2. Foto y meme');
+  await js(`${FABRICA} await Calco.recibir(await hacer(1500, 2000, '#3a6b4c', '#c9b48a', 'FONDO'));`);
+  await dormir(450);
+  ok('la primera imagen es el fondo', await js(`return !!Calco.escena.fondo && Calco.escena.capas.length === 0`));
+  await js(`${FABRICA} await Calco.recibir(await hacer(800, 600, '#5a3d8a', '#d04a7a', 'PA CUANDO'));`);
+  await dormir(450);
+  const meme = await js(`const c = Calco.escena.capas[0]; return c && { tipo: c.tipo, estilo: c.estilo, x: c.x, y: c.y, ancho: c.ancho, sel: Calco.sel === c }`);
+  ok('la segunda entra como meme, elegido, con el estilo flotante', meme?.tipo === 'meme' && meme.estilo === 'flotante' && meme.sel, JSON.stringify(meme));
+  ok('el panel muestra sus propiedades', await js(`return !!document.getElementById('cc-estilo') && !!document.getElementById('cc-sombra')`));
+  ok('el lienzo pintó la foto', await js(`const c = document.getElementById('cc-lienzo'); const d = c.getContext('2d').getImageData(10, c.height - 10, 1, 1).data; return d[0] + d[1] + d[2] > 60;`));
+  const g1 = await fueraDeGrilla(CAPTURAS && 'editor');
+  ok('con la foto, el resto de la interfaz sigue en la grilla', g1.malos === 0, `${g1.malos} bloques, el primero en ${g1.primero}`);
+
+  console.log('\n3. Arrastrar');
+  const centro = await enPantalla(meme.x, meme.y);
+  await arrastrar(centro, [centro[0] - 4, centro[1]]);
+  ok('cerca del margen, el imán lo devuelve a su lugar', await js(`return Calco.escena.capas[0].x`) === meme.x, String(await js(`return Calco.escena.capas[0].x`)));
+  await arrastrar(centro, [centro[0] - 120, centro[1] + 200]);
+  const movido = await js(`const c = Calco.escena.capas[0]; return [c.x, c.y]`);
+  ok('lejos del margen, se mueve', movido[0] < meme.x - 100 && movido[1] > meme.y + 100, JSON.stringify(movido));
+  await tecla('Z', ['control']);
+  ok('Ctrl+Z lo deja donde estaba', await js(`const c = Calco.escena.capas[0]; return c.x === ${meme.x} && c.y === ${meme.y}`));
+  await tecla('Y', ['control']);
+  ok('Ctrl+Y lo vuelve a mover', await js(`return Calco.escena.capas[0].x`) === movido[0]);
+
+  console.log('\n4. Estilos y texto');
+  for (const est of ['pegado', 'polaroid', 'pixel', 'flotante']) {
+    await js(`document.querySelector('#cc-estilo [data-v="${est}"]').click()`);
+    await dormir(350);
+    if (CAPTURAS) await fueraDeGrilla(`estilo-${est}`);
+  }
+  ok('los cuatro estilos se aplican', await js(`return Calco.escena.capas[0].estilo`) === 'flotante');
+  // Con --capturas, cada estilo tal como sale en el JPG: sin la selección encima, que tapa la sombra.
+  if (CAPTURAS) {
+    for (const est of ['flotante', 'pegado', 'polaroid', 'pixel']) {
+      const b64 = await js(`const c = Calco.escena.capas[0], antes = { ...c }, e = Calco.ESTILOS['${est}'];
+        Object.assign(c, { estilo: '${est}', radio: e.radio, sombra: e.sombra });
+        const u8 = await Calco.renderFinal('image/png');
+        Object.assign(c, antes);
+        let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+        return btoa(s);`);
+      fs.writeFileSync(path.join(CAPTURAS, `final-${est}.png`), Buffer.from(b64, 'base64'));
+    }
+  }
+  await js(`document.getElementById('cc-nuevo-texto').click()`);
+  await dormir(450);
+  ok('Texto suma una capa con el campo enfocado', await js(`return Calco.escena.capas.length === 2 && Calco.sel?.tipo === 'texto' && document.activeElement?.id === 'cc-texto'`));
+  await js(`const t = document.getElementById('cc-texto'); t.value = 'yo papá Dios'; t.dispatchEvent(new Event('input')); t.blur();`);
+  await dormir(200);
+  ok('el texto se escribe en la capa', await js(`return Calco.sel.texto`) === 'yo papá Dios');
+  await dormir(300);
+  const g2 = await fueraDeGrilla(CAPTURAS && 'texto');
+  ok('con el panel de texto, sigue en la grilla', g2.malos === 0, `${g2.malos} bloques, el primero en ${g2.primero}`);
+
+  console.log('\n5. Exportar');
+  await js(`document.getElementById('cc-exportar').click()`);
+  let jpg = null;
+  for (let i = 0; i < 40 && !jpg; i++) { await dormir(100); jpg = fs.existsSync(SALIDA) ? fs.readdirSync(SALIDA).find((f) => f.endsWith('.jpg')) : null; }
+  ok('Exportar escribe un JPG', !!jpg);
+  if (jpg) {
+    const img = nativeImage.createFromPath(path.join(SALIDA, jpg));
+    const t = img.getSize();
+    ok('de 1080×1920', t.width === 1080 && t.height === 1920, JSON.stringify(t));
+    if (CAPTURAS) fs.copyFileSync(path.join(SALIDA, jpg), path.join(CAPTURAS, 'exportada.jpg'));
+  }
+  ok('la cabecera muestra la última', /calco_\d{8}_\d{6}\.jpg/.test(await js(`return document.getElementById('st-ultimo').textContent`)));
+  ok('mandar un archivo ajeno se rechaza', await js(`try { await window.pyrite.calco.umbral('C:\\\\Windows\\\\notepad.exe'); return false; } catch { return true; }`));
+
+  console.log('\n6. Ajustes y vuelta');
+  await ir('ajustes');
+  await js(`document.querySelector('#aj-estilo [data-v="pegado"]').click()`);
+  await dormir(300);
+  ok('el estilo de entrada se guarda', JSON.parse(fs.readFileSync(path.join(DIR, 'settings.json'), 'utf8')).estilo === 'pegado');
+  const ga = await fueraDeGrilla(CAPTURAS && 'ajustes');
+  ok('Ajustes en la grilla', ga.malos === 0, `${ga.malos} bloques, el primero en ${ga.primero}`);
+  await ir('editor');
+  ok('al volver, la escena sigue entera y dibujada', await js(`const c = document.getElementById('cc-lienzo'); const d = c.getContext('2d').getImageData(10, c.height - 10, 1, 1).data;
+    return Calco.escena.capas.length === 2 && !!Calco.escena.fondo && d[0] + d[1] + d[2] > 60;`));
+  await js(`${FABRICA} await Calco.recibir(await hacer(500, 500, '#204060', '#40a0c0', 'OTRO'));`);
+  await dormir(450);
+  ok('un meme nuevo entra con el estilo de entrada', await js(`return Calco.escena.capas.at(-1).estilo`) === 'pegado');
+  await tecla('Delete');
+  ok('Supr lo borra', await js(`return Calco.escena.capas.length`) === 2);
+
+  console.log('\n7. La consola');
+  ok('sin errores ni advertencias del renderer', consola.length === 0, consola.slice(0, 3).join(' · '));
+}
+
+app.whenReady().then(async () => {
+  try {
+    await correr();
+  } catch (err) {
+    fail++;
+    console.log(`  FALLA el humo se cortó: ${err.stack || err}`);
+  }
+  console.log(`\n═══ ${pass} ok · ${fail} fallas ═══`);
+  process.exitCode = fail ? 1 : 0;
+  fs.rmSync(DIR, { recursive: true, force: true });
+  app.exit(process.exitCode);
+});

@@ -1,0 +1,797 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   CALCO — la app
+   Una foto de fondo, memes y textos encima, y una story de 1080×1920 al final.
+
+   El estado de la escena vive acá (`escena`), no en el DOM: la vista del editor
+   se puede repintar entera (al volver de Ajustes, al cambiar la escala) y el
+   lienzo se vuelve a dibujar desde la escena. El dibujo es de lienzo.js.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+import { esc, Icons, relevar, avisar, iniciar, salir, paleta, paletaActual,
+  movimiento, movimientoActual, reescalar, color } from './pyrite.js';
+import Router from './router.js';
+import { W, H, MX, MY, ESTILOS, ORDEN_ESTILOS, caja, capaEn, contiene, imantar, manijas, pintar } from './lienzo.js';
+
+const puente = window.pyrite;
+const $ = id => document.getElementById(id);
+const host = $('view');
+
+const estado = {
+  info: null,
+  ajustes: null,
+  escalas: { z: 2, s: 1, posibles: [2] },
+  ultimo: null,   // el último JPG exportado
+};
+
+/** La escena: lo único que importa mientras se edita. */
+const escena = { fondo: null, capas: [] };
+let sel = null;          // la capa elegida (null = el fondo)
+let guias = [];          // las guías del imán, mientras se arrastra
+let siguienteId = 1;
+
+const titulo = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+/* ── Íconos de Calco ─────────────────────────────────────────────────────── */
+
+Icons.add7('arriba', ['...#...', '..###..', '.#.#.#.', '...#...', '...#...', '...#...', '.......']);
+Icons.add7('abajo', ['.......', '...#...', '...#...', '...#...', '.#.#.#.', '..###..', '...#...']);
+Icons.add7('texto', ['#######', '#..#..#', '...#...', '...#...', '...#...', '...#...', '..###..']);
+Icons.add7('pegar', ['..###..', '##...##', '#.###.#', '#.....#', '#.###.#', '#.....#', '#######']);
+Icons.add7('celu', ['.#####.', '.#...#.', '.#...#.', '.#...#.', '.#...#.', '.##.##.', '.#####.']);
+Icons.add7('copiar', ['####...', '#..#...', '#.#####', '###...#', '..#...#', '..#...#', '..#####']);
+Icons.add7('bajar', ['...#...', '...#...', '.#.#.#.', '..###..', '#..#..#', '#.....#', '#######']);
+Icons.add7('duplicar', ['.......', '####...', '#..####', '#..#..#', '####..#', '...#..#', '...####']);
+
+/* ── Historial: deshacer y rehacer ───────────────────────────────────────── */
+
+const atras = [], adelante = [];
+const foto = () => ({
+  fondo: escena.fondo ? { ...escena.fondo } : null,
+  capas: escena.capas.map(c => ({ ...c })),
+  sel: sel ? escena.capas.indexOf(sel) : -1,
+});
+let previo = foto();
+
+/** Se llama DESPUÉS de cada cambio terminado (soltar el mouse, soltar un deslizador). */
+function anotar() {
+  atras.push(previo);
+  if (atras.length > 80) atras.shift();
+  adelante.length = 0;
+  previo = foto();
+}
+function volver(desde, hacia) {
+  if (!desde.length) return;
+  hacia.push(foto());
+  const f = desde.pop();
+  escena.fondo = f.fondo;
+  escena.capas = f.capas;
+  sel = escena.capas[f.sel] || null;
+  previo = foto();
+  repintarTodo();
+}
+
+/* ── Imágenes que entran ─────────────────────────────────────────────────── */
+
+// from-image: la foto del celu llega acostada si no se respeta su orientación EXIF.
+const bitmapDe = blob => createImageBitmap(blob, { imageOrientation: 'from-image' });
+
+function ponerFondo(bmp) {
+  escena.fondo = { bmp, iw: bmp.width, ih: bmp.height, zoom: 1, dx: 0, dy: 0 };
+  sel = null;
+}
+
+function nuevoMeme(bmp) {
+  const est = ESTILOS[estado.ajustes?.estilo] ? estado.ajustes.estilo : 'flotante';
+  const c = { id: siguienteId++, tipo: 'meme', bmp, iw: bmp.width, ih: bmp.height, ancho: Math.round(W * 0.44),
+    rot: 0, estilo: est, radio: ESTILOS[est].radio, sombra: ESTILOS[est].sombra, x: 0, y: 0 };
+  // Como en la story de la foto: arriba a la derecha, pegado a los márgenes. Los siguientes, en cascada.
+  const { bw, bh } = caja(c);
+  const n = escena.capas.filter(x => x.tipo === 'meme').length;
+  c.x = Math.round(W - MX - bw / 2 - n * 40);
+  c.y = Math.round(MY + bh / 2 + n * 40);
+  escena.capas.push(c);
+  sel = c;
+}
+
+function nuevoTexto() {
+  const c = { id: siguienteId++, tipo: 'texto', texto: 'Pa cuando', tam: 96, color: 'blanco', rot: 0, x: W / 2, y: Math.round(H * 0.78) };
+  escena.capas.push(c);
+  sel = c;
+  anotar();
+  repintarTodo();
+  setTimeout(() => { const t = $('cc-texto'); if (t) { t.focus(); t.select(); } }, 0);
+}
+
+/** Una imagen que llega por cualquier lado. Con el lienzo vacío es la foto; si no, un meme. */
+async function recibir(blob, { comoFondo = null } = {}) {
+  let bmp;
+  try { bmp = await bitmapDe(blob); } catch { avisar('Esa imagen no se pudo leer', 'error'); return; }
+  const fondo = comoFondo ?? (!escena.fondo && !escena.capas.length);
+  if (fondo) ponerFondo(bmp); else nuevoMeme(bmp);
+  anotar();
+  if (Router.name !== 'editor') Router.go('editor'); else repintarTodo();
+}
+
+async function pegar() {
+  try {
+    const png = await puente.calco.portapapeles();
+    if (!png) { avisar('No hay ninguna imagen copiada', 'error'); return; }
+    await recibir(new Blob([png], { type: 'image/png' }));
+  } catch (err) {
+    avisar(`No se pudo pegar: ${err.message}`, 'error');
+  }
+}
+
+let archivoDestino = null;
+function elegirArchivo(comoFondo) {
+  archivoDestino = comoFondo;
+  const input = $('cc-archivo');
+  input.value = '';
+  input.click();
+}
+
+/* ── Exportar ────────────────────────────────────────────────────────────── */
+
+async function renderFinal(tipo, calidad) {
+  const final = document.createElement('canvas');
+  final.width = W; final.height = H;
+  pintar(final.getContext('2d'), 1, escena);
+  const blob = await new Promise(ok => final.toBlob(ok, tipo, calidad));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+const vacia = () => !escena.fondo && !escena.capas.length;
+
+async function exportar({ silencioso = false } = {}) {
+  if (vacia()) { avisar('No hay nada para exportar todavía', 'error'); return null; }
+  try {
+    const file = await puente.calco.guardar(await renderFinal('image/jpeg', 0.92));
+    estado.ultimo = file;
+    pintarUltimo();
+    if (!silencioso) avisar('Guardada en Imágenes\\Calco');
+    return file;
+  } catch (err) {
+    avisar(`No se pudo guardar: ${err.message}`, 'error');
+    return null;
+  }
+}
+
+async function alCelu() {
+  const file = await exportar({ silencioso: true });
+  if (!file) return;
+  try {
+    await puente.calco.umbral(file);
+    avisar('Mandada al celu por Umbral');
+  } catch (err) {
+    avisar(`Guardada, pero no llegó a Umbral: ${err.message}`, 'error');
+  }
+}
+
+async function copiar() {
+  if (vacia()) { avisar('No hay nada para copiar todavía', 'error'); return; }
+  try {
+    await puente.calco.copiar(await renderFinal('image/png'));
+    avisar('Copiada: pegala donde quieras');
+  } catch (err) {
+    avisar(`No se pudo copiar: ${err.message}`, 'error');
+  }
+}
+
+function pintarUltimo() {
+  const el = $('st-ultimo');
+  if (!el) return;
+  el.textContent = estado.ultimo ? `Última: ${estado.ultimo.split(/[\\/]/).pop()}` : '1080×1920, lista para Instagram';
+  el.classList.toggle('cc-link', !!estado.ultimo);
+}
+
+/* ── El lienzo en pantalla ───────────────────────────────────────────────── */
+
+let lienzo = null, ctx = null, k = 1, cuadro = 0;
+
+/** Los colores de la interfaz sobre el lienzo, leídos de la paleta viva. */
+const coloresUI = () => ({ sel: color('a3'), giro: color('i3'), brillo: color('a4'), oscuro: color('n0'), guia: color('e2') });
+
+function dibujar() {
+  cuadro = 0;
+  if (!ctx) return;
+  pintar(ctx, k, escena, { sel, guias, colores: coloresUI(), px: devicePixelRatio });
+}
+const pedir = () => { if (!cuadro) cuadro = requestAnimationFrame(dibujar); };
+
+/**
+ * Ubica el lienzo: el más grande 9:16 que entra en el escenario, en píxeles lógicos enteros
+ * y centrado con Math.floor (un centrado por CSS caería en medio píxel). El canvas por
+ * dentro mide eso por devicePixelRatio: la foto se ve con todos los píxeles reales.
+ */
+function ubicar() {
+  const zona = $('cc-escenario');
+  if (!zona || !lienzo) return;
+  const aw = zona.clientWidth - 12, ah = zona.clientHeight - 12;
+  let ch = ah, cw = Math.floor((ch * 9) / 16);
+  if (cw > aw) { cw = aw; ch = Math.floor((cw * 16) / 9); }
+  cw = Math.max(cw, 27); ch = Math.max(ch, 48);
+  const x = Math.floor((zona.clientWidth - cw) / 2), y = Math.floor((zona.clientHeight - ch) / 2);
+  Object.assign(lienzo.style, { width: `${cw}px`, height: `${ch}px`, left: `${x}px`, top: `${y}px` });
+  lienzo.width = Math.round(cw * devicePixelRatio);
+  lienzo.height = Math.round(ch * devicePixelRatio);
+  k = lienzo.width / W;
+  const vacio = $('cc-vacio');
+  if (vacio) {
+    vacio.style.width = `${cw - 16}px`;
+    vacio.style.left = `${x + 8}px`;
+    vacio.style.top = `${Math.floor((zona.clientHeight - vacio.offsetHeight) / 2)}px`;
+  }
+  dibujar();
+}
+
+/** Del evento del mouse a píxeles del documento. */
+function aDoc(e) {
+  const r = lienzo.getBoundingClientRect();
+  return [((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H];
+}
+/** Cuántos píxeles del documento mide un píxel lógico de la pantalla. */
+const unPx = () => W / lienzo.getBoundingClientRect().width;
+
+function queHay(px, py) {
+  const u = unPx();
+  if (sel) {
+    const m = manijas(sel, k, devicePixelRatio);
+    const cerca = ([x, y]) => Math.hypot(px - x, py - y) <= 6 * u;
+    if (cerca(m.escala)) return { tipo: 'escala', capa: sel };
+    if (cerca(m.giro)) return { tipo: 'giro', capa: sel };
+  }
+  const c = capaEn(escena, px, py);
+  if (c) return { tipo: 'mover', capa: c };
+  return { tipo: 'fondo', capa: null };
+}
+
+let gesto = null;
+
+function alApretar(e) {
+  if (e.button !== 0) return;
+  const [px, py] = aDoc(e);
+  const que = queHay(px, py);
+  const antes = sel;
+  if (que.tipo === 'mover' || que.tipo === 'fondo') sel = que.capa;
+  if (sel !== antes) pintarPanel();
+  lienzo.setPointerCapture(e.pointerId);
+
+  if (que.tipo === 'mover') gesto = { tipo: 'mover', c: sel, dx: sel.x - px, dy: sel.y - py };
+  else if (que.tipo === 'escala') gesto = { tipo: 'escala', c: sel, d0: Math.hypot(px - sel.x, py - sel.y) || 1, ancho0: sel.ancho, tam0: sel.tam };
+  else if (que.tipo === 'giro') gesto = { tipo: 'giro', c: sel };
+  else if (escena.fondo) gesto = { tipo: 'fondo', x0: px, y0: py, dx0: escena.fondo.dx, dy0: escena.fondo.dy };
+  pedir();
+}
+
+function alMover(e) {
+  const [px, py] = aDoc(e);
+  if (!gesto) { lienzo.dataset.sobre = queHay(px, py).tipo; return; }
+  gesto.movio = true;
+  const c = gesto.c;
+  if (gesto.tipo === 'mover') {
+    let x = px + gesto.dx, y = py + gesto.dy;
+    guias = [];
+    if (estado.ajustes.guias && !e.altKey) ({ x, y, guias } = imantar(c, x, y, 5 * unPx()));
+    c.x = Math.round(x); c.y = Math.round(y);
+  } else if (gesto.tipo === 'escala') {
+    const f = Math.max(0.05, Math.hypot(px - c.x, py - c.y) / gesto.d0);
+    if (c.tipo === 'texto') c.tam = Math.round(Math.min(400, Math.max(24, gesto.tam0 * f)));
+    else c.ancho = Math.round(Math.min(W * 1.2, Math.max(W * 0.08, gesto.ancho0 * f)));
+    sincronizarPanel();
+  } else if (gesto.tipo === 'giro') {
+    let g = (Math.atan2(py - c.y, px - c.x) * 180) / Math.PI + 90;
+    if (g > 180) g -= 360;
+    // Con Shift va de a 15°; sin Shift, igual se pega al derecho cuando pasa cerca.
+    g = e.shiftKey ? Math.round(g / 15) * 15 : (Math.abs(g) < 3 ? 0 : g);
+    c.rot = Math.round(g);
+    sincronizarPanel();
+  } else if (gesto.tipo === 'fondo') {
+    escena.fondo.dx = gesto.dx0 + (px - gesto.x0);
+    escena.fondo.dy = gesto.dy0 + (py - gesto.y0);
+  }
+  pedir();
+}
+
+function alSoltar() {
+  if (gesto?.movio) anotar();
+  gesto = null;
+  guias = [];
+  pedir();
+}
+
+let ruedaT = 0;
+function alRueda(e) {
+  e.preventDefault();
+  const [px, py] = aDoc(e);
+  const c = (sel && contiene(sel, px, py)) ? sel : capaEn(escena, px, py);
+  const paso = e.deltaY < 0 ? 1 : -1;
+  if (c) {
+    if (c !== sel) { sel = c; pintarPanel(); }
+    if (e.altKey) c.rot = Math.max(-180, Math.min(180, c.rot + paso * 2));
+    else if (c.tipo === 'texto') c.tam = Math.round(Math.min(400, Math.max(24, c.tam * (1 + paso * 0.05))));
+    else c.ancho = Math.round(Math.min(W * 1.2, Math.max(W * 0.08, c.ancho * (1 + paso * 0.05))));
+  } else if (escena.fondo) {
+    escena.fondo.zoom = Math.min(2, Math.max(1, escena.fondo.zoom * (1 + paso * 0.04)));
+  } else return;
+  sincronizarPanel();
+  pedir();
+  clearTimeout(ruedaT);
+  ruedaT = setTimeout(anotar, 300);   // una ruedita entera es un solo paso de deshacer
+}
+
+/* ── Panel de capas ──────────────────────────────────────────────────────── */
+
+const nombreCapa = c => (c.tipo === 'texto' ? `Texto ${c.texto ? `«${c.texto}»` : ''}` : `Meme ${escena.capas.filter(x => x.tipo === 'meme').indexOf(c) + 1}`);
+
+function htmlCapas() {
+  const filas = [...escena.capas].reverse().map(c => `
+    <div class="py-list__row" role="option" data-id="${c.id}" aria-selected="${c === sel}">
+      <span>${esc(nombreCapa(c))}</span><span>${c.tipo === 'texto' ? 'Texto' : ESTILOS[c.estilo].nombre}</span>
+    </div>`).join('');
+  const fondo = `
+    <div class="py-list__row" role="option" data-id="fondo" aria-selected="${!sel}">
+      <span>Fondo</span><span>${escena.fondo ? 'Foto' : 'Vacío'}</span>
+    </div>`;
+  const hay = !!sel, i = sel ? escena.capas.indexOf(sel) : -1;
+  return `
+    <div class="py-list" role="listbox" id="cc-lista">
+      <div class="py-roll llena"><div class="py-roll__in">${filas}${fondo}</div></div>
+    </div>
+    <div class="cc-capas__pie">
+      <button class="py-btn py-sk solo" id="cc-subir" data-pista="Subir una capa" ${hay && i < escena.capas.length - 1 ? '' : 'disabled'}>${Icons.html7('arriba')}</button>
+      <button class="py-btn py-sk solo" id="cc-bajar" data-pista="Bajar una capa" ${hay && i > 0 ? '' : 'disabled'}>${Icons.html7('abajo')}</button>
+      <button class="py-btn py-sk solo" id="cc-dup" data-pista="Duplicar  (Ctrl+D)" ${hay ? '' : 'disabled'}>${Icons.html7('duplicar')}</button>
+      <span class="py-spacer"></span>
+      <button class="py-btn py-sk solo danger" id="cc-borrar" data-pista="Borrar  (Supr)" ${hay || escena.fondo ? '' : 'disabled'}>${Icons.html7('trash')}</button>
+    </div>`;
+}
+
+// Un deslizador de Pyrite mide un píxel por unidad: el ancho sale del rango.
+const rango = (id, rotulo, min, max, valor, sufijo = '') => `
+  <div class="cc-prop">
+    <div class="cc-prop__cab"><label class="py-label" for="${id}">${rotulo}</label><span class="py-data" id="${id}-v">${valor}${sufijo}</span></div>
+    <input id="${id}" type="range" class="py-range" style="width:${max - min + 7}px" min="${min}" max="${max}" step="1" value="${valor}" data-sufijo="${sufijo}">
+  </div>`;
+
+const giroVisible = r => Math.max(-45, Math.min(45, r));
+
+function htmlPropiedades() {
+  if (!sel) {
+    if (!escena.fondo) return `<h2 class="py-win__bar">Fondo</h2><div class="py-win__body"><p class="py-label cc-nota">Abrí una foto, soltala sobre el lienzo o pegala con Ctrl+V.</p></div>`;
+    return `
+      <h2 class="py-win__bar">Fondo</h2>
+      <div class="py-win__body">
+        ${rango('cc-zoom', 'Zoom', 100, 200, Math.round(escena.fondo.zoom * 100), '%')}
+        <p class="py-label cc-nota">Arrastrá la foto para encuadrarla. La rueda también hace zoom.</p>
+        <p class="py-label cc-nota">Original de ${escena.fondo.iw}×${escena.fondo.ih}</p>
+      </div>`;
+  }
+  if (sel.tipo === 'texto') {
+    return `
+      <h2 class="py-win__bar">Texto</h2>
+      <div class="py-win__body">
+        <div class="py-field py-sk" id="cc-texto-campo"><input id="cc-texto" maxlength="60" spellcheck="false" value="${esc(sel.texto)}"></div>
+        ${rango('cc-tam', 'Tamaño', 0, 100, Math.round((sel.tam - 32) / 1.6))}
+        <div class="cc-prop"><span class="py-label">Color</span>
+          <div class="py-seg cc-seg2" id="cc-color">
+            <button class="py-btn py-sk" data-v="blanco" aria-pressed="${sel.color !== 'negro'}">Blanco</button>
+            <button class="py-btn py-sk" data-v="negro" aria-pressed="${sel.color === 'negro'}">Negro</button>
+          </div>
+        </div>
+        ${rango('cc-giro', 'Giro', -45, 45, giroVisible(sel.rot), '°')}
+      </div>`;
+  }
+  return `
+    <h2 class="py-win__bar">Meme</h2>
+    <div class="py-win__body">
+      <div class="py-seg cc-estilos" id="cc-estilo">
+        ${ORDEN_ESTILOS.map(e => `<button class="py-btn py-sk" data-v="${e}" data-pista="${ESTILOS[e].pista}" aria-pressed="${sel.estilo === e}">${ESTILOS[e].nombre}</button>`).join('')}
+      </div>
+      ${rango('cc-ancho', 'Tamaño', 10, 100, Math.round((sel.ancho / W) * 100), '%')}
+      ${rango('cc-radio', 'Esquinas', 0, 60, sel.radio)}
+      ${rango('cc-sombra', 'Sombra', 0, 100, sel.sombra)}
+      ${rango('cc-giro', 'Giro', -45, 45, giroVisible(sel.rot), '°')}
+      <button class="py-btn py-sk ghost" id="cc-hacerfondo" data-pista="Pasa esta imagen a ser la foto de fondo">Usar de fondo</button>
+    </div>`;
+}
+
+function marcarRango(r) {
+  r.style.setProperty('--v', `${Number(r.value) - Number(r.min) + 3}px`);
+  const v = $(`${r.id}-v`);
+  if (v) v.textContent = `${r.value}${r.dataset.sufijo}`;
+}
+
+/** Los deslizadores siguen a lo que se hace con el mouse sobre el lienzo, sin repintar el panel. */
+function sincronizarPanel() {
+  const poner = (id, v) => {
+    const r = $(id);
+    if (!r || document.activeElement === r) return;
+    r.value = v;
+    marcarRango(r);
+  };
+  if (!sel) { if (escena.fondo) poner('cc-zoom', Math.round(escena.fondo.zoom * 100)); return; }
+  poner('cc-giro', giroVisible(sel.rot));
+  if (sel.tipo === 'texto') poner('cc-tam', Math.round((sel.tam - 32) / 1.6));
+  else poner('cc-ancho', Math.round((sel.ancho / W) * 100));
+}
+
+function cablearPanel() {
+  $('cc-lista')?.addEventListener('eleccion', e => {
+    sel = e.detail === 'fondo' ? null : escena.capas.find(c => String(c.id) === e.detail) || null;
+    pintarPanel();
+    pedir();
+  });
+  $('cc-subir')?.addEventListener('click', () => moverCapa(1));
+  $('cc-bajar')?.addEventListener('click', () => moverCapa(-1));
+  $('cc-dup')?.addEventListener('click', duplicar);
+  $('cc-borrar')?.addEventListener('click', borrar);
+
+  // Cada deslizador: mientras se arrastra, solo se redibuja; al soltarlo, queda en el historial.
+  const conRango = (id, aplicar) => {
+    const r = $(id);
+    if (!r) return;
+    marcarRango(r);
+    r.addEventListener('input', () => { marcarRango(r); aplicar(Number(r.value)); pedir(); });
+    r.addEventListener('change', anotar);
+  };
+  conRango('cc-zoom', v => { escena.fondo.zoom = v / 100; });
+  conRango('cc-ancho', v => { sel.ancho = Math.round((v / 100) * W); });
+  conRango('cc-radio', v => { sel.radio = v; });
+  conRango('cc-sombra', v => { sel.sombra = v; });
+  conRango('cc-giro', v => { sel.rot = v; });
+  conRango('cc-tam', v => { sel.tam = Math.round(32 + v * 1.6); });
+
+  $('cc-estilo')?.addEventListener('cambio', e => {
+    const est = ESTILOS[e.detail];
+    Object.assign(sel, { estilo: e.detail, radio: est.radio, sombra: est.sombra });
+    anotar();
+    pintarPanel();
+    pedir();
+  });
+  $('cc-color')?.addEventListener('cambio', e => { sel.color = e.detail; anotar(); pedir(); });
+  $('cc-hacerfondo')?.addEventListener('click', () => {
+    const c = sel;
+    escena.capas.splice(escena.capas.indexOf(c), 1);
+    ponerFondo(c.bmp);
+    anotar();
+    repintarTodo();
+  });
+  const t = $('cc-texto');
+  if (t) {
+    t.addEventListener('input', () => {
+      sel.texto = t.value;
+      pedir();
+      const fila = document.querySelector(`#cc-lista .py-list__row[data-id="${sel.id}"] > span`);
+      if (fila) fila.textContent = nombreCapa(sel);
+    });
+    t.addEventListener('change', anotar);
+    t.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') t.blur(); });
+  }
+}
+
+function pintarPanel() {
+  const capas = $('cc-capas-cuerpo'), props = $('cc-props');
+  if (!capas || !props) return;
+  relevar(capas, () => { capas.innerHTML = htmlCapas(); }, { mantener: true });
+  relevar(props, () => { props.innerHTML = htmlPropiedades(); });
+  cablearPanel();
+  pintarEstado();
+}
+
+/* ── Acciones sobre capas ────────────────────────────────────────────────── */
+
+function moverCapa(paso) {
+  if (!sel) return;
+  const i = escena.capas.indexOf(sel), j = i + paso;
+  if (j < 0 || j >= escena.capas.length) return;
+  [escena.capas[i], escena.capas[j]] = [escena.capas[j], escena.capas[i]];
+  anotar();
+  pintarPanel();
+  pedir();
+}
+
+function duplicar() {
+  if (!sel) return;
+  const c = { ...sel, id: siguienteId++, x: sel.x + 40, y: sel.y + 40 };
+  escena.capas.splice(escena.capas.indexOf(sel) + 1, 0, c);
+  sel = c;
+  anotar();
+  repintarTodo();
+}
+
+function borrar() {
+  if (sel) {
+    escena.capas.splice(escena.capas.indexOf(sel), 1);
+    sel = null;
+  } else if (escena.fondo) {
+    escena.fondo = null;
+  } else return;
+  anotar();
+  repintarTodo();
+}
+
+let empujeT = 0;
+function empujar(dx, dy) {
+  if (!sel) return;
+  sel.x += dx; sel.y += dy;
+  pedir();
+  clearTimeout(empujeT);
+  empujeT = setTimeout(anotar, 300);
+}
+
+/* ── Vista: Editor ───────────────────────────────────────────────────────── */
+
+function pintarEstado() {
+  const n = escena.capas.length;
+  $('st-capas').textContent = n ? `${n} ${n === 1 ? 'capa' : 'capas'}` : 'Sin capas';
+  $('st-foto').textContent = escena.fondo ? `Foto de ${escena.fondo.iw}×${escena.fondo.ih}` : 'Sin foto';
+}
+
+function repintarTodo() {
+  if (Router.name === 'editor') Router.refresh();
+  pintarEstado();
+}
+
+function vistaEditor() {
+  const nada = vacia();
+  host.innerHTML = `
+    <header class="py-viewhead">
+      <div><h1>Story</h1><p class="py-copy" id="st-ultimo"></p></div>
+      <div class="py-viewhead__actions">
+        <button class="py-btn py-sk" id="cc-meme" data-pista="Sumar un meme desde un archivo">${Icons.html7('plus')}Meme</button>
+        <button class="py-btn py-sk" id="cc-pegar" data-pista="Pegar la imagen copiada  (Ctrl+V)">${Icons.html7('pegar')}Pegar</button>
+        <button class="py-btn py-sk" id="cc-nuevo-texto" data-pista="Texto de meme  (Ctrl+T)">${Icons.html7('texto')}Texto</button>
+        <span class="cc-sep"></span>
+        <button class="py-btn py-sk" id="cc-copiar" data-pista="Copiar la story entera  (Ctrl+Shift+C)" ${nada ? 'disabled' : ''}>${Icons.html7('copiar')}Copiar</button>
+        <button class="py-btn py-sk" id="cc-celu" data-pista="Guardarla y mandarla al celu por Umbral" ${nada ? 'disabled' : ''}>${Icons.html7('celu')}Al celu</button>
+        <button class="py-btn py-sk primary" id="cc-exportar" data-pista="JPG de 1080×1920 en Imágenes\\Calco  (Ctrl+S)" ${nada ? 'disabled' : ''}>${Icons.html7('bajar')}Exportar</button>
+      </div>
+    </header>
+    <div class="cc-editor">
+      <div class="cc-escenario" id="cc-escenario">
+        <canvas class="cc-lienzo" id="cc-lienzo"></canvas>
+        ${nada ? `<div class="cc-vacio py-sk py-c3" id="cc-vacio">
+          <span class="py-pix" data-ico="marca"></span>
+          <p class="py-data">Soltá una foto acá</p>
+          <p class="py-label">o pegala con Ctrl+V</p>
+          <button class="py-btn py-sk primary" id="cc-vacio-abrir">${Icons.html7('plus')}Abrir foto</button>
+        </div>` : ''}
+      </div>
+      <aside class="cc-panel">
+        <section class="py-win py-sk py-c3 py-shadow cc-capas">
+          <h2 class="py-win__bar">Capas</h2>
+          <div class="py-win__body cc-capas__cuerpo" id="cc-capas-cuerpo">${htmlCapas()}</div>
+        </section>
+        <section class="py-win py-sk py-c3 py-shadow cc-props" id="cc-props">${htmlPropiedades()}</section>
+      </aside>
+    </div>`;
+
+  lienzo = $('cc-lienzo');
+  ctx = lienzo.getContext('2d');
+  pintarUltimo();
+  cablearPanel();
+
+  $('cc-meme').addEventListener('click', () => elegirArchivo(false));
+  $('cc-pegar').addEventListener('click', pegar);
+  $('cc-nuevo-texto').addEventListener('click', nuevoTexto);
+  $('cc-copiar').addEventListener('click', copiar);
+  $('cc-celu').addEventListener('click', alCelu);
+  $('cc-exportar').addEventListener('click', () => exportar());
+  $('cc-vacio-abrir')?.addEventListener('click', () => elegirArchivo(true));
+  $('st-ultimo').addEventListener('click', () => { if (estado.ultimo) puente.calco.mostrar(estado.ultimo).catch(() => {}); });
+
+  lienzo.addEventListener('pointerdown', alApretar);
+  lienzo.addEventListener('pointermove', alMover);
+  lienzo.addEventListener('pointerup', alSoltar);
+  lienzo.addEventListener('pointercancel', alSoltar);
+  lienzo.addEventListener('pointerleave', () => { if (!gesto) delete lienzo.dataset.sobre; });
+  lienzo.addEventListener('wheel', alRueda, { passive: false });
+  lienzo.addEventListener('dblclick', e => {
+    const [px, py] = aDoc(e);
+    if (capaEn(escena, px, py)?.tipo === 'texto') { const t = $('cc-texto'); if (t) { t.focus(); t.select(); } }
+  });
+
+  const ro = new ResizeObserver(() => ubicar());
+  ro.observe($('cc-escenario'));
+  Router.onLeave(() => { ro.disconnect(); lienzo = null; ctx = null; });
+  ubicar();
+}
+
+/* ── Soltar archivos sobre la ventana ────────────────────────────────────── */
+
+function cablearSoltar() {
+  const zona = () => $('cc-escenario');
+  document.addEventListener('dragover', e => {
+    if (![...e.dataTransfer.types].includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    zona()?.classList.add('encima');
+  });
+  document.addEventListener('dragleave', e => { if (!e.relatedTarget) zona()?.classList.remove('encima'); });
+  document.addEventListener('drop', async e => {
+    e.preventDefault();
+    zona()?.classList.remove('encima');
+    const imgs = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/'));
+    if (!imgs.length) { if (e.dataTransfer.files.length) avisar('Eso no es una imagen', 'error'); return; }
+    for (const f of imgs) await recibir(f);
+  });
+  $('cc-archivo').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    if (f) await recibir(f, { comoFondo: archivoDestino });
+  });
+}
+
+/* ── Teclado ─────────────────────────────────────────────────────────────── */
+
+function cablearTeclado() {
+  document.addEventListener('keydown', e => {
+    if (document.querySelector('.py-modal')) return;
+    const enCampo = e.target.tagName === 'INPUT' && e.target.type !== 'range';
+    const ctrl = e.ctrlKey || e.metaKey, tecla = e.key.toLowerCase();
+    if (ctrl && tecla === 'o') { e.preventDefault(); elegirArchivo(true); return; }
+    if (Router.name !== 'editor' || enCampo) return;
+    if (ctrl && tecla === 'v') { e.preventDefault(); pegar(); }
+    else if (ctrl && tecla === 'z' && !e.shiftKey) { e.preventDefault(); volver(atras, adelante); }
+    else if (ctrl && (tecla === 'y' || (tecla === 'z' && e.shiftKey))) { e.preventDefault(); volver(adelante, atras); }
+    else if (ctrl && tecla === 's') { e.preventDefault(); exportar(); }
+    else if (ctrl && e.shiftKey && tecla === 'c') { e.preventDefault(); copiar(); }
+    else if (ctrl && tecla === 'd') { e.preventDefault(); duplicar(); }
+    else if (ctrl && tecla === 't') { e.preventDefault(); nuevoTexto(); }
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); borrar(); }
+    else if (e.key === 'Escape' && sel) { sel = null; pintarPanel(); pedir(); }
+    else if (e.key.startsWith('Arrow') && sel) {
+      e.preventDefault();
+      const p = e.shiftKey ? 20 : 2;
+      empujar({ ArrowLeft: -p, ArrowRight: p }[e.key] || 0, { ArrowUp: -p, ArrowDown: p }[e.key] || 0);
+    }
+  });
+}
+
+/* ── Vista: Ajustes ──────────────────────────────────────────────────────── */
+
+async function guardarAjuste(parche) {
+  try { estado.ajustes = await puente.settings.save(parche); } catch (err) { avisar(`No se pudo guardar: ${err.message}`, 'error'); }
+}
+
+function pintarAspecto() {
+  $('st-aspecto').textContent = `${titulo(paletaActual())} · ${estado.escalas.z}×`;
+}
+
+function vistaAjustes() {
+  const seg = (id, opciones, actual) => `<div class="py-seg" id="${id}">${opciones.map(([v, rotulo, apagado]) =>
+    `<button class="py-btn py-sk" data-v="${v}" aria-pressed="${String(v) === String(actual)}"${apagado ? ' disabled' : ''}>${rotulo}</button>`).join('')}</div>`;
+  const { z, posibles } = estado.escalas;
+  const noEntran = [2, 3, 4].filter(n => !posibles.includes(n));
+
+  host.innerHTML = `
+    <header class="py-viewhead"><div><h1>Ajustes</h1><p>Cada cambio se guarda en el momento</p></div></header>
+    <div class="py-roll llena py-viewroll"><div class="py-roll__in">
+      <section class="py-win py-sk py-c3 py-shadow ap-panel">
+        <h2 class="py-win__bar">Memes</h2>
+        <div class="py-win__body">
+          <div class="ap-ajuste">
+            <div><b class="py-data">Estilo de entrada</b><p class="py-label">Con el que llega cada meme nuevo</p></div>
+            ${seg('aj-estilo', ORDEN_ESTILOS.map(e => [e, ESTILOS[e].nombre]), estado.ajustes.estilo)}
+          </div>
+          <div class="ap-ajuste">
+            <div><b class="py-data">Imán</b><p class="py-label">Pega los memes a los márgenes y al medio. Con Alt se suelta</p></div>
+            <label class="py-opt"><input type="checkbox" class="py-switch py-sk py-c1" id="aj-guias" ${estado.ajustes.guias ? 'checked' : ''}></label>
+          </div>
+        </div>
+      </section>
+      <section class="py-win py-sk py-c3 py-shadow ap-panel">
+        <h2 class="py-win__bar">Apariencia</h2>
+        <div class="py-win__body">
+          <div class="ap-ajuste">
+            <div><b class="py-data">Paleta</b><p class="py-label">Los 23 colores de toda la app</p></div>
+            ${seg('aj-paleta', estado.info.paletas.map(p => [p, titulo(p)]), paletaActual())}
+          </div>
+          <div class="ap-ajuste">
+            <div><b class="py-data">Escala</b><p class="py-label">${noEntran.length
+              ? `Píxeles reales por píxel. ${noEntran.map(n => `${n}×`).join(' y ')} no ${noEntran.length > 1 ? 'entran' : 'entra'} en este monitor`
+              : 'Píxeles reales por cada píxel de la interfaz'}</p></div>
+            ${seg('aj-escala', [2, 3, 4].map(n => [n, `${n}×`, !posibles.includes(n)]), z)}
+          </div>
+          <div class="ap-ajuste">
+            <div><b class="py-data">Movimiento</b><p class="py-label">Por cuadros de un píxel, o interpolado</p></div>
+            ${seg('aj-mov', [['cuadros', 'Cuadros'], ['suave', 'Suave']], movimientoActual())}
+          </div>
+        </div>
+      </section>
+      <section class="py-win py-sk py-c3 py-shadow ap-panel">
+        <h2 class="py-win__bar">Datos</h2>
+        <div class="py-win__body">
+          <div class="ap-dato"><span class="py-label">Stories</span><span class="py-data py-copy">Imágenes\\Calco</span></div>
+          <div class="ap-dato"><span class="py-label">Ajustes</span><span class="py-data py-copy">${esc(estado.info.dataDir)}</span></div>
+          <div class="ap-dato"><span class="py-label">Versión</span><span class="py-data py-copy">${esc(estado.info.version)} · Electron ${esc(estado.info.electron)}</span></div>
+        </div>
+      </section>
+    </div></div>`;
+
+  $('aj-estilo').addEventListener('cambio', e => guardarAjuste({ estilo: e.detail }));
+  $('aj-guias').addEventListener('change', e => guardarAjuste({ guias: e.target.checked }));
+  $('aj-paleta').addEventListener('cambio', async e => {
+    guardarAjuste({ paleta: e.detail });
+    await paleta(e.detail);
+    // La ventana tiene que saber su fondo nuevo: es lo que tapa el cuadro fantasma al restaurar.
+    puente.win.setBackground(color('n1'));
+    pintarAspecto();
+  });
+  $('aj-escala').addEventListener('cambio', async e => {
+    const r = await puente.win.escalar(Number(e.detail));
+    estado.escalas.z = r.z;
+    pintarAspecto();
+  });
+  $('aj-mov').addEventListener('cambio', e => {
+    movimiento(e.detail);
+    guardarAjuste({ movimiento: e.detail });
+  });
+}
+
+/* ── Shell ───────────────────────────────────────────────────────────────── */
+
+function cablearVentana() {
+  $('win-min').addEventListener('click', () => puente.win.minimize());
+  $('win-max').addEventListener('click', () => puente.win.toggleMaximize());
+  $('win-close').addEventListener('click', () => puente.win.close());
+  const marcar = max => {
+    $('win-max').firstElementChild.dataset.i = max ? 'winRestore' : 'winMax';
+    $('win-max').setAttribute('aria-label', max ? 'Restaurar' : 'Maximizar');
+  };
+  puente.win.isMaximized().then(marcar);
+  puente.win.onMaximized(marcar);
+  puente.win.onEscala(e => {
+    reescalar(e); estado.escalas.z = e.z; estado.escalas.s = e.s; pintarAspecto();
+    // Con otra escala cambia devicePixelRatio: el lienzo se vuelve a medir.
+    requestAnimationFrame(ubicar);
+  });
+}
+
+function pintarAtajos() {
+  const atajos = [['Ctrl+V', 'pegar'], ['Ctrl+Z', 'deshacer'], ['Ctrl+S', 'exportar'], ['Supr', 'borrar'], ['Rueda', 'tamaño'], ['Alt+rueda', 'giro']];
+  $('rail-atajos').innerHTML = atajos.map(([t, q]) => `<div class="cc-atajo"><b>${t}</b><span>${q}</span></div>`).join('');
+}
+
+async function arrancar() {
+  iniciar(document);
+  cablearVentana();
+
+  [estado.info, estado.ajustes, estado.escalas] = await Promise.all([puente.info(), puente.settings.get(), puente.win.escalas()]);
+
+  Router.define({
+    editor: { view: vistaEditor, titulo: 'Editor' },
+    ajustes: { view: vistaAjustes, titulo: 'Ajustes' },
+  }, host);
+  Router.onChange(({ name }) => { $('titlebar-ctx').textContent = Router.route(name).titulo || ''; });
+
+  document.querySelector('.py-rail').addEventListener('click', e => {
+    const item = e.target.closest('.py-nav');
+    if (item) Router.go(item.dataset.view);
+  });
+  $('btn-abrir').addEventListener('click', () => elegirArchivo(true));
+  cablearSoltar();
+  cablearTeclado();
+  pintarAtajos();
+
+  $('rail-foot').textContent = `v${estado.info.version}`;
+  pintarAspecto();
+  pintarEstado();
+  Router.go('editor');
+  puente.win.setBackground(color('n1'));
+
+  // El splash se va recién cuando la primera vista ya está pintada debajo. El reloj es el
+  // respaldo: con la ventana tapada no corren los cuadros, y la app no puede quedar detrás del splash.
+  let ido = false;
+  const destapar = () => { if (!ido) { ido = true; salir($('boot-splash')); } };
+  requestAnimationFrame(() => requestAnimationFrame(destapar));
+  setTimeout(destapar, 500);
+}
+
+// A mano en las devtools y en el humo.
+window.Calco = { escena, get sel() { return sel; }, recibir, exportar, renderFinal, ESTILOS };
+
+arrancar().catch(err => {
+  console.error('[arranque]', err);
+  const nombre = $('boot-nombre');
+  if (nombre) nombre.textContent = `No pudo arrancar: ${err.message}`;
+});

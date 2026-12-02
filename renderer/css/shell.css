@@ -1,0 +1,85 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   PYRITE — el shell: titlebar, riel, vista y barra de estado
+   La ventana no tiene marco nativo; todo lo que la rodea está dibujado acá.
+   Filas fijas de 19 y 13 píxeles lógicos; la del medio se lleva el resto.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+html, body { height: 100%; overflow: hidden; }
+.py-app { display: grid; grid-template-rows: 19px minmax(0, 1fr) 13px; height: 100vh; background: var(--n1); }
+
+/* ── Titlebar: 1 de brillo, 17 de contenido, 1 de contorno ───────────────── */
+
+.py-titlebar {
+  position: relative; isolation: isolate; display: flex; box-sizing: border-box; height: 19px; padding: 1px 3px;
+  background: var(--n4); box-shadow: inset 0 1px 0 var(--n5), inset 0 -1px 0 var(--n0);
+  -webkit-app-region: drag;
+}
+.py-titlebar::after {   /* la barra se deshace en trama hacia los controles */
+  content: ''; position: absolute; z-index: -1; top: 1px; right: 0; width: 64px; height: 17px;
+  background: var(--n3); mask: var(--py-fade-x) 0 0 / 64px 4px repeat-y;
+}
+.py-brand { display: flex; gap: 4px; }
+.py-brand__name { margin-top: 2px; font-weight: 700; line-height: 12px; letter-spacing: 1px; color: var(--n8); }
+.py-titlebar__ctx { margin: 2px 0 0 8px; line-height: 12px; color: var(--n7); }
+.py-spacer { flex: 1; }
+
+.py-wincontrols { display: flex; gap: 1px; margin-top: 2px; -webkit-app-region: no-drag; }
+.py-wc {
+  appearance: none; border: 0; background: none; margin: 0; width: 17px; height: 13px; padding: 3px 5px;
+  color: var(--n7); cursor: var(--py-cur-mano, pointer);
+  --sk-face: var(--n4); --sk-hi: var(--n5); --sk-lo: var(--n3); --sk-line: var(--n0);
+  outline: 1px solid transparent; outline-offset: 3px;
+}
+.py-wc .py-ico { margin-top: 0; }
+.py-wc:hover { --sk-face: var(--n5); --sk-hi: var(--n6); --sk-lo: var(--n4); color: var(--n8); }
+.py-wc:active { --sk-face: var(--n2); --sk-hi: var(--n1); --sk-lo: var(--n3); }
+.py-wc.cierra:hover { --sk-face: var(--r2); --sk-hi: var(--r3); --sk-lo: var(--r1); color: var(--n0); }
+
+/* ── Cuerpo: riel de 96 y la vista ───────────────────────────────────────── */
+
+.py-body { display: grid; grid-template-columns: 96px minmax(0, 1fr); min-height: 0; }
+
+.py-rail {
+  display: flex; flex-direction: column; box-sizing: border-box; min-height: 0; padding: 4px 5px 2px 4px;
+  background: var(--n2); box-shadow: inset -1px 0 0 var(--n0);
+}
+.py-rail__top { padding-bottom: 6px; }
+.py-rail__top .py-btn { width: 87px; }
+.py-rail__nav { flex: 1; min-height: 0; display: grid; row-gap: 2px; align-content: start; }
+.py-rail__label { padding: 5px 3px 0; line-height: 12px; color: var(--n6); }
+.py-rail__foot { padding: 0 3px; line-height: 12px; color: var(--n6); }
+
+.py-nav {
+  appearance: none; border: 0; background: none; margin: 0; font: inherit; line-height: 12px; text-align: left;
+  display: flex; gap: 4px; width: 87px; height: 20px; padding: 2px 3px;
+  color: var(--n7); cursor: var(--py-cur-mano, pointer);
+  --sk-face: var(--n2); --sk-hi: var(--n2); --sk-lo: var(--n2); --sk-line: var(--n2);
+  outline: 1px solid transparent; outline-offset: 3px;
+  transition: var(--py-tr-skin), outline-offset 80ms var(--py-e2);
+}
+.py-nav > span { margin-top: 2px; }
+.py-nav > .py-nav__count { margin-left: auto; color: var(--n6); }
+.py-nav:hover { --sk-face: var(--n3); --sk-hi: var(--n4); --sk-lo: var(--n2); --sk-line: var(--n0); color: var(--n8); }
+/* El ítem activo queda hundido, como un botón que se dejó apretado. */
+.py-nav[aria-current="page"] { --sk-face: var(--n1); --sk-hi: var(--n0); --sk-lo: var(--n3); --sk-line: var(--n0); color: var(--a3); }
+
+.py-main { position: relative; isolation: isolate; min-width: 0; min-height: 0; overflow: hidden; background: var(--n1); }
+.py-view { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; --py-roll-bg: var(--n1); }
+.py-view .py-win { --py-roll-bg: var(--n3); }
+
+.py-viewhead { flex: none; display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; padding: 8px 10px 6px; }
+.py-viewhead h1 { font-weight: 700; line-height: 12px; color: var(--n8); }
+.py-viewhead p { margin-top: 1px; line-height: 12px; color: var(--n6); }
+.py-viewhead__actions { display: flex; gap: 4px; }
+.py-viewbody { flex: 1; min-height: 0; display: flex; gap: 8px; align-items: flex-start; padding: 0 10px 10px; }
+/* Una vista que scrollea entera: el rollo llena el alto y el contenido lleva la misma sangría que el título. */
+.py-viewroll > .py-roll__in { padding: 4px 10px 10px; }
+.py-viewroll::before { right: 7px; }
+
+/* ── Barra de estado ─────────────────────────────────────────────────────── */
+
+.py-statusbar {
+  display: flex; gap: 12px; box-sizing: border-box; height: 13px; padding: 1px 6px 0; line-height: 12px;
+  background: var(--n2); box-shadow: inset 0 1px 0 var(--n0); color: var(--n6); white-space: nowrap;
+}
+.py-statusbar b { font-weight: 400; color: var(--n7); }

@@ -1,0 +1,78 @@
+/* Calco. Nada de acá es de Pyrite: las reglas del medio siguen valiendo (píxeles enteros,
+   colores de las ranuras, sombras duras, nada de opacidad).
+   Prefijos: `cc-` para el editor, `ap-` para Ajustes. */
+
+/* ── Riel: los atajos ────────────────────────────────────────────────────── */
+
+.cc-atajos { display: grid; row-gap: 1px; padding: 2px 3px 0; }
+.cc-atajo { display: flex; gap: 4px; line-height: 12px; color: var(--n6); white-space: nowrap; }
+.cc-atajo b { font-weight: 400; color: var(--n7); }
+
+/* ── Editor ──────────────────────────────────────────────────────────────── */
+
+.cc-sep { width: 1px; height: 15px; margin: 1px 2px 0; background: var(--n3); flex: none; }
+.cc-link { cursor: var(--py-cur-mano, pointer); transition: color var(--py-dur) var(--py-e3); }
+.cc-link:hover { color: var(--a3); }
+
+.cc-editor { flex: 1; min-height: 0; display: flex; gap: 8px; padding: 0 10px 10px; }
+
+/* El escenario: el hueco donde se ubica la story. app.js la mide y la centra con Math.floor. */
+.cc-escenario {
+  position: relative; flex: 1; min-width: 0; min-height: 0;
+  background: var(--n0);
+  box-shadow: inset 0 0 0 1px var(--n2);
+  transition: box-shadow var(--py-dur) var(--py-e3);
+}
+/* Arrastrando un archivo encima: el borde se enciende. */
+.cc-escenario.encima { box-shadow: inset 0 0 0 1px var(--a3), inset 0 0 0 2px var(--n0), inset 0 0 0 3px var(--a1); }
+
+.cc-lienzo {
+  position: absolute; display: block;
+  /* La foto es contenido: se escala bien, no por bloques. El canvas ya mide en píxeles reales. */
+  image-rendering: auto;
+  box-shadow: 0 0 0 1px var(--n4), 2px 2px 0 1px var(--n0);
+  cursor: var(--py-cur, default);
+}
+.cc-lienzo[data-sobre="mover"] { cursor: var(--py-cur-mano, pointer); }
+.cc-lienzo[data-sobre="escala"], .cc-lienzo[data-sobre="giro"] { cursor: var(--py-cur-mano, pointer); }
+
+.cc-vacio {
+  position: absolute; display: grid; justify-items: center; row-gap: 3px; padding: 12px 6px 10px;
+  --sk-face: var(--n2); --sk-hi: var(--n3); --sk-lo: var(--n1); --sk-line: var(--n4);
+}
+.cc-vacio .py-pix { margin-bottom: 4px; }
+.cc-vacio .py-btn { margin-top: 8px; }
+.cc-vacio p { line-height: 12px; }
+
+/* ── El panel de la derecha ──────────────────────────────────────────────── */
+
+.cc-panel { position: relative; flex: none; width: 168px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.cc-capas { flex: 1 1 0; min-height: 80px; max-height: 148px; display: flex; flex-direction: column; }
+.cc-capas__cuerpo { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 4px 6px 6px; }
+.cc-capas .py-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cc-capas .py-list__row { grid-template-columns: minmax(0, 1fr) 48px; }
+.cc-capas .py-list__row > :first-child { overflow: hidden; white-space: nowrap; text-overflow: clip; }
+.cc-capas__pie { display: flex; gap: 2px; margin-top: 5px; }
+
+.cc-props { flex: none; }
+.cc-props .py-win__body { display: grid; row-gap: 6px; }
+.cc-prop { display: grid; row-gap: 1px; }
+.cc-prop__cab { display: flex; justify-content: space-between; }
+.cc-prop__cab .py-data { line-height: 12px; }
+.cc-nota { line-height: 12px; }
+
+.cc-estilos { display: grid; grid-template-columns: 77px 77px; gap: 2px; }
+.cc-seg2 { display: grid; grid-template-columns: 77px 77px; gap: 2px; }
+.cc-props .py-field { margin-bottom: 1px; }
+
+/* ── Ajustes ─────────────────────────────────────────────────────────────── */
+
+.ap-panel { width: 400px; }
+.ap-panel + .ap-panel { margin-top: 8px; }
+.ap-ajuste { display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; }
+.ap-ajuste + .ap-ajuste { margin-top: 8px; }
+.ap-ajuste b { display: block; line-height: 12px; }
+.ap-ajuste .py-label { margin-top: 1px; }
+.ap-dato { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 6px; }
+.ap-dato + .ap-dato { margin-top: 4px; }
+.ap-dato .py-data { overflow-wrap: anywhere; }

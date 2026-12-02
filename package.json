@@ -1,0 +1,19 @@
+{
+  "name": "calco",
+  "productName": "Calco",
+  "version": "0.1.0",
+  "description": "Calco, una app de escritorio construida sobre Pyrite.",
+  "main": "main.cjs",
+  "author": "Fran",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "generar": "node tools/font.mjs && node tools/paletas.mjs && node tools/marca.mjs",
+    "test": "node test/sistema.test.mjs && node test/store.test.mjs",
+    "humo": "electron test/humo.cjs"
+  },
+  "devDependencies": {
+    "electron": "44.10.1"
+  }
+}

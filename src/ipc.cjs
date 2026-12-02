@@ -1,0 +1,122 @@
+'use strict';
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   PYRITE — puente IPC (heredado de Onyx)
+   El renderer no tiene fs, ni require, ni red: `contextIsolation` está activo.
+   Todo lo que necesite del sistema pasa por acá, y acá se decide qué se puede
+   pedir. Es la superficie de ataque de la app: todo lo que agregues es una
+   puerta más.
+
+   Convención: cada handler devuelve {ok:true, data} o {ok:false, error}. El
+   preload la desenvuelve y convierte el error en una excepción real, así el
+   renderer escribe try/catch normal en vez de chequear banderas.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const { ipcMain, app, clipboard, nativeImage, shell } = require('electron');
+const fs = require('fs');
+const fsp = require('fs/promises');
+const path = require('path');
+const { spawn } = require('child_process');
+const store = require('./store.cjs');
+const PALETAS = require('./paletas.json');
+
+/* Las colecciones que el renderer puede tocar. Es una lista blanca a
+   propósito: sin ella, cualquier bug en el renderer puede crear carpetas
+   sueltas en tu directorio de datos. Agregá las tuyas acá. */
+const COLLECTIONS = [];
+
+function coll(name) {
+  if (!COLLECTIONS.includes(name)) throw new Error(`colección no permitida: ${name}`);
+  return store.collection(name);
+}
+
+/** Envuelve un handler para que un throw viaje como error y no como crash. */
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (_e, ...args) => {
+    try {
+      return { ok: true, data: await fn(...args) };
+    } catch (err) {
+      console.error(`[ipc] ${channel}:`, err);
+      return { ok: false, error: err?.message || String(err) };
+    }
+  });
+}
+
+function register() {
+  handle('app:info', () => ({
+    name: app.getName(),
+    version: app.getVersion(),
+    dataDir: store.ROOT,
+    electron: process.versions.electron,
+    paletas: Object.keys(PALETAS.paletas),
+    paletaPorDefecto: PALETAS.porDefecto,
+  }));
+
+  handle('settings:get', () => store.loadSettings());
+  handle('settings:save', (patch) => store.saveSettings(patch));
+
+  handle('doc:read', (name, fallback = null) => store.doc(name, fallback).read());
+  handle('doc:write', (name, data) => store.doc(name).write(data).then(() => true));
+
+  handle('col:list', (name) => coll(name).list());
+  handle('col:get', (name, id) => coll(name).get(id));
+  handle('col:save', (name, item) => coll(name).save(item));
+  handle('col:remove', (name, id) => coll(name).remove(id).then(() => true));
+  handle('col:next-id', (name, prefix) => coll(name).nextId(prefix));
+}
+
+/* ── Calco: lo que el lienzo necesita del sistema ────────────────────────────
+   El renderer arma el JPG o el PNG; acá solo se escribe, se copia o se manda.
+   Las imágenes van a Imágenes\Calco con la fecha en el nombre, así nunca se pisan. */
+
+// CALCO_SALIDA es para el humo: que sus pruebas no caigan en tus Imágenes.
+const carpetaSalida = () => process.env.CALCO_SALIDA || path.join(app.getPath('pictures'), 'Calco');
+// Umbral (la puerta PC ↔ celu) recibe archivos por argumento: la instancia abierta los toma.
+const UMBRAL = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Umbral', 'Umbral.exe');
+
+const sello = () => {
+  const d = new Date(), p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+};
+
+async function guardar(bytes) {
+  const buf = Buffer.from(bytes);
+  // Un JPG empieza con FF D8: lo que llegue de otra cosa no se escribe.
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) throw new Error('no es un JPG');
+  await fsp.mkdir(carpetaSalida(), { recursive: true });
+  let file = path.join(carpetaSalida(), `calco_${sello()}.jpg`);
+  for (let n = 2; fs.existsSync(file); n++) file = path.join(carpetaSalida(), `calco_${sello()}_${n}.jpg`);
+  await fsp.writeFile(file, buf);
+  return file;
+}
+
+// Solo se muestran o se mandan archivos que Calco mismo escribió.
+function propio(file) {
+  const f = path.resolve(String(file || ''));
+  if (path.dirname(f) !== carpetaSalida() || !/^calco_[\d_]+\.jpg$/.test(path.basename(f))) throw new Error('archivo ajeno');
+  return f;
+}
+
+function registerCalco() {
+  handle('calco:guardar', (bytes) => guardar(bytes));
+  handle('calco:mostrar', (file) => { shell.showItemInFolder(propio(file)); return true; });
+  handle('calco:umbral', (file) => {
+    const f = propio(file);
+    if (!fs.existsSync(UMBRAL)) throw new Error('no encontré Umbral instalada');
+    spawn(UMBRAL, [f], { detached: true, stdio: 'ignore' }).unref();
+    return true;
+  });
+  handle('calco:copiar', (bytes) => {
+    const img = nativeImage.createFromBuffer(Buffer.from(bytes));
+    if (img.isEmpty()) throw new Error('la imagen salió vacía');
+    clipboard.writeImage(img);
+    return true;
+  });
+  // El portapapeles de Windows: una imagen copiada del navegador, de WhatsApp o de una captura.
+  handle('calco:portapapeles', () => {
+    const img = clipboard.readImage();
+    return img.isEmpty() ? null : img.toPNG();
+  });
+}
+
+module.exports = { register: () => { register(); registerCalco(); }, COLLECTIONS };

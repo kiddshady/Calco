@@ -1,0 +1,386 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   PYRITE — la capa visual
+   Todo se mide en píxeles LÓGICOS: 1px de acá es un píxel gordo de pixel art.
+   Cuántos píxeles reales ocupa lo decide main.cjs con el zoom de la ventana.
+
+   Reglas que sostienen la nitidez (si rompés una, algo sale borroso):
+   · Medidas y posiciones en píxeles enteros. Nada de porcentajes ni de
+     centrados por CSS: la mitad de un sobrante impar cae entre dos píxeles.
+   · Nada de opacity, blur ni degradés suaves: los fundidos son tramas.
+   · Las esquinas son escalonadas (clip-path), no border-radius.
+   · Los colores salen de las 23 ranuras de paletas.css y de ningún otro lado.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@property --sk-face { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --sk-hi   { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --sk-lo   { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --sk-line { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --sk-lip  { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --py-rb   { syntax: '<color>'; inherits: true; initial-value: transparent; }
+
+:root {
+  --py-dur: 120ms;
+  /* Movimiento por cuadros: cada curva es una cantidad de cuadros, no una aceleración. */
+  --py-e2: steps(2, end); --py-e3: steps(3, end); --py-e4: steps(4, end); --py-e7: steps(7, end);
+  --py-tr-skin: --sk-face var(--py-dur) var(--py-e3), --sk-hi var(--py-dur) var(--py-e3),
+    --sk-lo var(--py-dur) var(--py-e3), --sk-line var(--py-dur) var(--py-e3),
+    --sk-lip var(--py-dur) var(--py-e3), color var(--py-dur) var(--py-e3);
+
+  /* Esquinas escalonadas: 1, 2 y 3 píxeles de "radio". */
+  --py-c1: polygon(1px 0, calc(100% - 1px) 0, calc(100% - 1px) 1px, 100% 1px, 100% calc(100% - 1px),
+    calc(100% - 1px) calc(100% - 1px), calc(100% - 1px) 100%, 1px 100%, 1px calc(100% - 1px),
+    0 calc(100% - 1px), 0 1px, 1px 1px);
+  --py-c2: polygon(2px 0, calc(100% - 2px) 0, calc(100% - 2px) 1px, calc(100% - 1px) 1px, calc(100% - 1px) 2px,
+    100% 2px, 100% calc(100% - 2px), calc(100% - 1px) calc(100% - 2px), calc(100% - 1px) calc(100% - 1px),
+    calc(100% - 2px) calc(100% - 1px), calc(100% - 2px) 100%, 2px 100%, 2px calc(100% - 1px),
+    1px calc(100% - 1px), 1px calc(100% - 2px), 0 calc(100% - 2px), 0 2px, 1px 2px, 1px 1px, 2px 1px);
+  --py-c3: polygon(3px 0, calc(100% - 3px) 0, calc(100% - 3px) 1px, calc(100% - 1px) 1px, calc(100% - 1px) 3px,
+    100% 3px, 100% calc(100% - 3px), calc(100% - 1px) calc(100% - 3px), calc(100% - 1px) calc(100% - 1px),
+    calc(100% - 3px) calc(100% - 1px), calc(100% - 3px) 100%, 3px 100%, 3px calc(100% - 1px),
+    1px calc(100% - 1px), 1px calc(100% - 3px), 0 calc(100% - 3px), 0 3px, 1px 3px, 1px 1px, 3px 1px);
+}
+:root[data-mov="suave"] {
+  --py-e2: cubic-bezier(.2, .7, .3, 1); --py-e3: cubic-bezier(.2, .7, .3, 1);
+  --py-e4: cubic-bezier(.2, .7, .3, 1); --py-e7: cubic-bezier(.2, .7, .3, 1);
+}
+/* Mientras la paleta entera hace su fundido, los componentes no persiguen cada cuadro por su cuenta. */
+:root[data-retinte] * { transition: none !important; }
+
+/* ---------- Base ---------- */
+
+html { background: var(--n1); image-rendering: pixelated; }
+body {
+  margin: 0;
+  font: 400 12px/14px Pyrite, monospace; font-synthesis: none; text-rendering: optimizeSpeed;
+  color: var(--n7); cursor: var(--py-cur, default);
+  user-select: none; -webkit-user-select: none;
+}
+h1, h2, h3, p { margin: 0; font-size: inherit; font-weight: 400; }
+b, strong { font-weight: 700; }
+::selection { background: var(--a2); color: var(--n0); }
+.py-copy { user-select: text; -webkit-user-select: text; cursor: var(--py-cur-texto, text); }
+.py-label { color: var(--n6); line-height: 12px; }
+.py-data { color: var(--n8); }
+
+/* ---------- La piel: contorno, bisel y relleno de cualquier superficie ----------
+   Un solo pseudo-elemento pintado por capas. Los colores son propiedades registradas,
+   así que un hover cambia --sk-face y el relleno recorre sus cuadros solo. */
+
+.py-sk {
+  position: relative; isolation: isolate; box-sizing: border-box;
+  --sk-clip: var(--py-c2);
+  transition: var(--py-tr-skin);
+}
+.py-sk.py-c1 { --sk-clip: var(--py-c1); }
+.py-sk.py-c3 { --sk-clip: var(--py-c3); }
+.py-sk::before, .py-sk::after { content: ''; position: absolute; inset: 0; pointer-events: none; }
+.py-sk::before {
+  z-index: -1; clip-path: var(--sk-clip);
+  background:
+    linear-gradient(var(--sk-hi) 0 0) 2px 1px / calc(100% - 4px) 1px no-repeat,
+    linear-gradient(var(--sk-hi) 0 0) 1px 2px / 1px calc(100% - 4px) no-repeat,
+    linear-gradient(var(--sk-lo) 0 0) 2px calc(100% - 1px) / calc(100% - 4px) 1px no-repeat,
+    linear-gradient(var(--sk-lo) 0 0) calc(100% - 1px) 2px / 1px calc(100% - 4px) no-repeat,
+    linear-gradient(var(--sk-face) 0 0) 1px 2px / calc(100% - 2px) calc(100% - 4px) no-repeat,
+    linear-gradient(var(--sk-face) 0 0) 2px 1px / calc(100% - 4px) calc(100% - 2px) no-repeat,
+    var(--sk-line);
+}
+.py-sk.py-c1::before {
+  background:
+    linear-gradient(var(--sk-hi) 0 0) 1px 1px / calc(100% - 3px) 1px no-repeat,
+    linear-gradient(var(--sk-hi) 0 0) 1px 1px / 1px calc(100% - 3px) no-repeat,
+    linear-gradient(var(--sk-lo) 0 0) 2px calc(100% - 1px) / calc(100% - 3px) 1px no-repeat,
+    linear-gradient(var(--sk-lo) 0 0) calc(100% - 1px) 2px / 1px calc(100% - 3px) no-repeat,
+    linear-gradient(var(--sk-face) 0 0) 1px 1px / calc(100% - 2px) calc(100% - 2px) no-repeat,
+    var(--sk-line);
+}
+.py-sk.py-c3::before {
+  background:
+    linear-gradient(var(--sk-hi) 0 0) 3px 1px / calc(100% - 6px) 1px no-repeat,
+    linear-gradient(var(--sk-hi) 0 0) 1px 3px / 1px calc(100% - 6px) no-repeat,
+    linear-gradient(var(--sk-hi) 0 0) 2px 2px / 1px 1px no-repeat,
+    linear-gradient(var(--sk-lo) 0 0) 3px calc(100% - 1px) / calc(100% - 6px) 1px no-repeat,
+    linear-gradient(var(--sk-lo) 0 0) calc(100% - 1px) 3px / 1px calc(100% - 6px) no-repeat,
+    linear-gradient(var(--sk-lo) 0 0) calc(100% - 2px) calc(100% - 2px) / 1px 1px no-repeat,
+    linear-gradient(var(--sk-face) 0 0) 1px 3px / calc(100% - 2px) calc(100% - 6px) no-repeat,
+    linear-gradient(var(--sk-face) 0 0) 2px 2px / calc(100% - 4px) calc(100% - 4px) no-repeat,
+    linear-gradient(var(--sk-face) 0 0) 3px 1px / calc(100% - 6px) calc(100% - 2px) no-repeat,
+    var(--sk-line);
+}
+.py-sk::after { display: none; }
+
+/* Sombra dura: la misma silueta, corrida dos píxeles. La profundidad no se difumina. */
+.py-shadow::after { display: block; z-index: -2; translate: 2px 2px; background: var(--n0); clip-path: var(--sk-clip); }
+
+/* Lo que flota entra y sale disolviéndose en trama, nunca con opacidad. */
+.py-float { mask-size: 4px 4px; animation: py-entra 150ms step-end; }
+.py-float.sale { animation: py-sale 120ms step-end forwards; }
+@keyframes py-entra {
+  0% { mask-image: var(--py-d3); } 25% { mask-image: var(--py-d6); } 50% { mask-image: var(--py-d10); }
+  75% { mask-image: var(--py-d13); } 100% { mask-image: none; }
+}
+@keyframes py-sale {
+  0% { mask-image: var(--py-d13); } 25% { mask-image: var(--py-d10); } 50% { mask-image: var(--py-d6); }
+  75% { mask-image: var(--py-d3); } 100% { mask-image: var(--py-d0); }
+}
+
+/* Anillo de teclado: aparece cerrándose sobre el control en dos cuadros. */
+:focus { outline: none; }
+:root[data-teclado] :focus-visible { outline-color: var(--a3); outline-offset: 1px; }
+.py-btn, .py-check, .py-radio, .py-switch, .py-range, .py-list {
+  outline: 1px solid transparent; outline-offset: 3px;
+}
+
+/* ---------- Íconos de 7 píxeles (la altura de la mayúscula) ---------- */
+
+.py-ico {
+  display: block; flex: none; width: 7px; height: 7px; margin-top: 3px;
+  background: currentColor; mask: none 0 0 / 7px 7px no-repeat;
+}
+.py-pix { display: block; flex: none; width: 16px; height: 16px; }
+.py-pix svg { display: block; }
+
+/* ---------- Ventana ---------- */
+
+.py-win {
+  padding: 2px;
+  --sk-face: var(--n3); --sk-hi: var(--n5); --sk-lo: var(--n2); --sk-line: var(--n0);
+}
+.py-win:has(.py-select.abierto) { z-index: 5; }
+.py-win__bar {
+  position: relative; isolation: isolate; height: 13px; padding: 0 5px; line-height: 12px;
+  font-weight: 700; color: var(--n8); background: var(--n4); clip-path: var(--py-c1);
+  white-space: nowrap; overflow: hidden;
+}
+.py-win__bar::after {   /* la barra se deshace en trama hacia la derecha */
+  content: ''; position: absolute; z-index: -1; top: 0; right: 0; width: 64px; height: 13px;
+  background: var(--n3); mask: var(--py-fade-x) 0 0 / 64px 4px repeat-y;
+}
+.py-win__body { padding: 6px 6px 7px; }
+
+/* ---------- Botón ----------
+   18 filas: 15 de cara + 2 de canto + 1 de contorno. Al apretar, la cara baja 3 y tapa el canto. */
+
+.py-btn {
+  appearance: none; border: 0; background: none; margin: 0; font: inherit; line-height: 12px; white-space: nowrap;
+  display: inline-flex; gap: 4px; height: 18px; padding: 1px 7px 5px; flex: none;
+  color: var(--n8); cursor: var(--py-cur-mano, pointer);
+  --sk-face: var(--n4); --sk-hi: var(--n5); --sk-lo: var(--n3); --sk-line: var(--n0); --sk-lip: var(--n2);
+  transition: var(--py-tr-skin), padding 90ms var(--py-e3), outline-offset 80ms var(--py-e2);
+}
+.py-btn::before { bottom: 3px; transition: translate 90ms var(--py-e3); }
+.py-btn::after {
+  display: block; z-index: -2; clip-path: var(--py-c2); transition: top 90ms var(--py-e3);
+  background:
+    linear-gradient(var(--sk-lip) 0 0) 1px 2px / calc(100% - 2px) calc(100% - 4px) no-repeat,
+    linear-gradient(var(--sk-lip) 0 0) 2px 1px / calc(100% - 4px) calc(100% - 2px) no-repeat,
+    var(--sk-line);
+}
+.py-btn:hover { --sk-face: var(--n5); --sk-hi: var(--n6); --sk-lo: var(--n4); }
+.py-btn:active, .py-btn[aria-pressed="true"] { padding-top: 4px; padding-bottom: 2px; }
+.py-btn:active::before, .py-btn[aria-pressed="true"]::before { translate: 0 3px; }
+.py-btn:active::after, .py-btn[aria-pressed="true"]::after { top: 3px; }
+.py-btn[aria-pressed="true"] { --sk-face: var(--n2); --sk-hi: var(--n1); --sk-lo: var(--n3); color: var(--a3); }
+
+.py-btn.primary { --sk-face: var(--a2); --sk-hi: var(--a4); --sk-lo: var(--a1); --sk-lip: var(--a0); color: var(--n0); }
+.py-btn.primary:hover { --sk-face: var(--a3); --sk-hi: var(--a4); --sk-lo: var(--a2); }
+.py-btn.danger { --sk-face: var(--r2); --sk-hi: var(--r3); --sk-lo: var(--r1); --sk-lip: var(--r1); color: var(--n0); }
+.py-btn.danger:hover { --sk-face: var(--r3); --sk-hi: var(--r3); --sk-lo: var(--r2); }
+.py-btn.ghost { --sk-face: var(--n3); --sk-hi: var(--n3); --sk-lo: var(--n3); --sk-line: var(--n3); --sk-lip: var(--n3); color: var(--n7); }
+.py-btn.ghost:hover { --sk-face: var(--n4); --sk-hi: var(--n5); --sk-lo: var(--n3); --sk-line: var(--n0); --sk-lip: var(--n2); color: var(--n8); }
+.py-btn:disabled {
+  --sk-face: var(--n3); --sk-hi: var(--n3); --sk-lo: var(--n3); --sk-line: var(--n4); --sk-lip: var(--n3);
+  color: var(--n5); cursor: var(--py-cur, default);
+}
+.py-btn.solo { padding-left: 5px; padding-right: 5px; }
+.py-seg { display: flex; gap: 1px; }
+
+/* ---------- Campo de texto ---------- */
+
+.py-field {
+  display: flex; gap: 4px; height: 15px; padding: 1px 4px 2px; cursor: var(--py-cur-texto, text);
+  color: var(--n6);
+  --sk-face: var(--n1); --sk-hi: var(--n0); --sk-lo: var(--n2); --sk-line: var(--n0);
+}
+.py-field:hover { --sk-line: var(--n5); }
+.py-field:focus-within { --sk-line: var(--a3); color: var(--a3); }
+.py-field input {
+  appearance: none; border: 0; outline: 0; background: none; margin: 0; padding: 0;
+  flex: 1; min-width: 0; height: 12px; font: inherit; line-height: 12px; color: var(--n8);
+  caret-color: var(--a3); cursor: inherit; user-select: text; -webkit-user-select: text;
+}
+.py-field input::placeholder { color: var(--n6); }
+.py-field.error, .py-field.error:hover, .py-field.error:focus-within { --sk-line: var(--r2); color: var(--r2); }
+
+/* ---------- Casilla, opción y llave ---------- */
+
+.py-opt { display: flex; gap: 4px; line-height: 12px; color: var(--n7); cursor: var(--py-cur-mano, pointer); transition: color var(--py-dur) var(--py-e3); }
+.py-opt:hover { color: var(--n8); }
+
+.py-check, .py-radio, .py-switch {
+  appearance: none; -webkit-appearance: none; margin: 2px 0 0; flex: none; cursor: inherit;
+  width: 9px; height: 9px;
+  --sk-face: var(--n1); --sk-hi: var(--n0); --sk-lo: var(--n2); --sk-line: var(--n0);
+  transition: var(--py-tr-skin), outline-offset 80ms var(--py-e2);
+}
+.py-opt:hover .py-check, .py-opt:hover .py-radio, .py-opt:hover .py-switch { --sk-line: var(--n6); }
+
+.py-check::after {
+  display: block; inset: 1px; background: var(--a3);
+  mask: var(--py-i-check) 0 0 / 7px 7px no-repeat;
+  clip-path: inset(0 7px 0 0); transition: clip-path 140ms var(--py-e7);
+}
+.py-check:checked::after { clip-path: inset(0); }
+
+.py-radio::after {
+  display: block; inset: 3px; background: var(--a3);
+  clip-path: inset(2px); transition: clip-path 80ms var(--py-e2);
+}
+.py-radio:checked::after { clip-path: inset(0); }
+
+.py-switch { width: 17px; }
+.py-switch::after {
+  display: block; inset: 1px 9px 1px 1px; background: var(--n6);
+  box-shadow: inset 1px 1px 0 var(--n8), inset -1px -1px 0 var(--n5);
+  transition: translate 120ms var(--py-e4), background-color 120ms var(--py-e4);
+}
+.py-switch:checked { --sk-face: var(--a1); --sk-hi: var(--a0); --sk-lo: var(--a1); }
+.py-switch:checked::after { translate: 8px 0; background: var(--a4); box-shadow: inset 1px 1px 0 var(--n8), inset -1px -1px 0 var(--a2); }
+
+/* ---------- Deslizador: un píxel por unidad, así el pulgar nunca cae entre dos ---------- */
+
+.py-range {
+  appearance: none; -webkit-appearance: none; width: 107px; height: 9px; margin: 2px 1px 0; flex: none;
+  background: none; cursor: var(--py-cur-mano, pointer); --v: 0px;
+}
+.py-range::-webkit-slider-runnable-track {
+  height: 3px; box-shadow: 0 0 0 1px var(--n0);
+  background: linear-gradient(90deg, var(--a2) 0 var(--v), var(--n1) var(--v) 100%);
+}
+.py-range::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 7px; height: 9px; margin-top: -3px;
+  background: var(--n6); border: 1px solid var(--n0);
+  box-shadow: inset 1px 1px 0 var(--n8), inset -1px -1px 0 var(--n5);
+}
+.py-range:hover::-webkit-slider-thumb { background: var(--n7); }
+
+/* ---------- Desplegable y menú ---------- */
+
+.py-select { position: relative; display: inline-block; }
+.py-select .py-btn { min-width: 96px; justify-content: space-between; }
+.py-menu {
+  position: absolute; left: 0; top: 19px; z-index: 10; min-width: 100%; padding: 2px; white-space: nowrap;
+  --sk-face: var(--n4); --sk-hi: var(--n5); --sk-lo: var(--n3); --sk-line: var(--n0);
+}
+.py-menu__it {
+  position: relative; height: 14px; box-sizing: border-box; padding: 1px 8px 1px 12px; line-height: 12px;
+  color: var(--n7); cursor: var(--py-cur-mano, pointer);
+  transition: background-color var(--py-dur) var(--py-e3), color var(--py-dur) var(--py-e3);
+}
+.py-menu__it:hover { background: var(--n5); color: var(--n8); }
+.py-menu__it[aria-selected="true"] { color: var(--a3); }
+.py-menu__it .py-ico { position: absolute; left: 3px; top: 1px; }
+
+/* ---------- Lista con rollo ---------- */
+
+.py-list__head, .py-list__row {
+  display: grid; grid-template-columns: 70px 72px 35px; column-gap: 4px;
+  height: 14px; box-sizing: border-box; padding: 1px 4px; line-height: 12px;
+}
+.py-list__head { color: var(--n6); }
+.py-list__row {
+  color: var(--n7); cursor: var(--py-cur-mano, pointer);
+  transition: background-color var(--py-dur) var(--py-e3), color var(--py-dur) var(--py-e3), box-shadow var(--py-dur) var(--py-e2);
+  box-shadow: inset 0 0 0 var(--a3);
+}
+.py-list__row > :last-child, .py-list__head > :last-child { text-align: right; }
+.py-list__row:hover { background: var(--n4); color: var(--n8); }
+.py-list__row[aria-selected="true"] { background: var(--n4); color: var(--n8); box-shadow: inset 2px 0 0 var(--a3); }
+
+.py-roll { position: relative; }
+.py-roll__in {
+  height: var(--py-roll-h, 88px); box-sizing: border-box; padding-top: 4px; overflow-y: auto; overflow-x: hidden;
+  scrollbar-gutter: stable;   /* la barra tiene su lugar reservado: el contenido no salta cuando aparece */
+  --py-rb: var(--n4); transition: --py-rb var(--py-dur) var(--py-e3);
+}
+.py-roll__in:hover { --py-rb: var(--n5); }
+.py-roll__in::-webkit-scrollbar { width: 7px; }
+.py-roll__in::-webkit-scrollbar-track { background: var(--n2); border-left: 1px solid var(--n0); }
+.py-roll__in::-webkit-scrollbar-thumb {
+  background: var(--py-rb); border: 1px solid var(--n0); border-right: 0;
+  box-shadow: inset 1px 1px 0 var(--n6), inset -1px -1px 0 var(--n3);
+}
+/* El borde de arriba corta al aire: se esfuma en trama. El de abajo muere contra el marco y corta limpio. */
+.py-roll::before {
+  content: ''; position: absolute; left: 0; right: 7px; top: 0; height: 4px; z-index: 1; pointer-events: none;
+  background: var(--py-roll-bg, var(--n3)); mask: var(--py-fade-y) 0 0 / 4px 4px repeat-x;
+  clip-path: inset(0 0 4px 0); transition: clip-path 80ms var(--py-e4);
+}
+.py-roll.cortado::before { clip-path: inset(0); }
+/* Variante que ocupa todo el alto libre de una columna flex. */
+.py-roll.llena { flex: 1; min-height: 0; display: flex; }
+.py-roll.llena > .py-roll__in { flex: 1; min-width: 0; height: auto; }
+
+/* ---------- Barra de avance ---------- */
+
+.py-bar { width: 162px; height: 9px; flex: none; --sk-face: var(--n1); --sk-hi: var(--n0); --sk-lo: var(--n2); --sk-line: var(--n0); }
+.py-bar > i {
+  position: absolute; left: 1px; top: 1px; width: 0; height: 7px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 3px, var(--n1) 3px 4px),
+    linear-gradient(var(--a4) 0 1px, var(--a3) 1px 2px, var(--a2) 2px 5px, var(--a1) 5px 7px);
+}
+
+/* ---------- Chapa de estado ---------- */
+
+.py-chip {
+  display: inline-flex; gap: 4px; height: 13px; padding: 0 5px 1px 4px; line-height: 12px; color: var(--n8); flex: none;
+  --sk-face: var(--n2); --sk-hi: var(--n2); --sk-lo: var(--n2); --sk-line: var(--n5);
+}
+.py-chip > i { width: 3px; height: 3px; margin-top: 5px; flex: none; background: var(--n6); }
+.py-chip.ok > i { background: var(--e2); }
+.py-chip.espera > i { background: var(--a3); }
+.py-chip.error > i { background: var(--r2); }
+.py-chip.info > i { background: var(--i2); }
+
+/* ---------- Capas flotantes: pista, aviso, velo y modal ---------- */
+
+#py-capa { position: fixed; inset: 0; z-index: 100; pointer-events: none; }
+#py-capa > * { pointer-events: auto; }
+#py-capa > .py-tip { pointer-events: none; }
+
+.py-tip {
+  position: fixed; padding: 1px 5px 2px; line-height: 12px; white-space: nowrap; color: var(--n8); pointer-events: none;
+  --sk-face: var(--n1); --sk-hi: var(--n1); --sk-lo: var(--n1); --sk-line: var(--n6);
+}
+
+.py-toast {
+  position: fixed; right: 8px; bottom: 8px; display: flex; gap: 5px; padding: 3px 8px 4px 6px; line-height: 12px;
+  color: var(--n8); white-space: nowrap;
+  --sk-face: var(--n4); --sk-hi: var(--n5); --sk-lo: var(--n3); --sk-line: var(--n0);
+}
+.py-toast .py-ico { color: var(--e2); }
+.py-toast.error .py-ico { color: var(--r2); }
+
+.py-veil { position: fixed; inset: 0; background: var(--n0); mask: var(--py-d8) 0 0 / 4px 4px; animation: py-velo 150ms step-end; }
+.py-veil.sale { animation: py-velo-sale 120ms step-end forwards; }
+@keyframes py-velo { 0% { mask-image: var(--py-d2); } 33% { mask-image: var(--py-d4); } 66% { mask-image: var(--py-d6); } 100% { mask-image: var(--py-d8); } }
+@keyframes py-velo-sale { 0% { mask-image: var(--py-d6); } 33% { mask-image: var(--py-d4); } 66% { mask-image: var(--py-d2); } 100% { mask-image: var(--py-d0); } }
+
+.py-modal { position: fixed; }
+.py-modal p { color: var(--n7); }
+.py-modal__pie { display: flex; gap: 4px; justify-content: flex-end; margin-top: 8px; }
+
+/* ---------- Formularios ---------- */
+
+.py-form { display: grid; row-gap: 6px; margin-bottom: 2px; }
+.py-form .py-label { display: block; margin-bottom: 1px; }
+.py-inline { display: flex; gap: 6px; align-items: flex-start; }
+
+/* ---------- Relevo ----------
+   El calco de lo que se va: opaco, encima de lo nuevo, disolviéndose (ver relevar() en pyrite.js). */
+
+.py-calco.py-calco {
+  position: absolute; z-index: 50; margin: 0; box-sizing: border-box;
+  background-color: var(--py-calco-bg, var(--n1)); pointer-events: none;
+}

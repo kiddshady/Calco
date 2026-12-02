@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<!-- CSP estricta: sin conexiones externas, sin eval. Si tu app necesita hablar
+     con una API, agregá su origen a connect-src y nada más. `data:` en img-src
+     es de las tramas, los íconos y los cursores, que son SVG armados en vivo. -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;">
+<title>Calco</title>
+
+<!-- Antes que nada: pone la paleta y el movimiento del usuario en <html>. -->
+<script src="./js/arranque.js"></script>
+
+<link rel="stylesheet" href="./css/fonts.css">
+<link rel="stylesheet" href="./css/paletas.css">
+<link rel="stylesheet" href="./css/pyrite.css">
+<link rel="stylesheet" href="./css/shell.css">
+<link rel="stylesheet" href="./css/app.css">
+
+<style>
+  /* Splash: pinta antes de que cargue ningún módulo, con el mismo fondo que el
+     backgroundColor de la ventana (los dos salen de src/paletas.json, así que no
+     hay un hex copiado acá que sincronizar). Se va disolviéndose en trama cuando
+     la app terminó de montar (ver app.js). */
+  #boot-splash {
+    position: fixed; inset: 0; z-index: 9999;
+    display: grid; place-content: center; justify-items: center; row-gap: 5px;
+    background: var(--n1); mask-size: 4px 4px;
+  }
+  #boot-splash.sale { animation: py-sale 160ms step-end forwards; }
+  #boot-splash p { font: 700 12px/12px Pyrite, monospace; letter-spacing: 1px; color: var(--n8); }
+</style>
+
+<div id="boot-splash">
+  <span class="py-pix">
+    <!-- marca:inicio (generado por tools/marca.mjs) -->
+    <svg viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges"><rect class="n0" x="1" y="1" width="14" height="1"/><rect class="n0" x="1" y="2" width="1" height="1"/><rect class="n0" x="14" y="2" width="1" height="1"/><rect class="n0" x="1" y="3" width="1" height="1"/><rect class="n0" x="14" y="3" width="1" height="1"/><rect class="n0" x="1" y="4" width="1" height="1"/><rect class="n0" x="6" y="4" width="1" height="1"/><rect class="n0" x="10" y="4" width="1" height="1"/><rect class="n0" x="14" y="4" width="1" height="1"/><rect class="n0" x="1" y="5" width="1" height="1"/><rect class="n0" x="6" y="5" width="1" height="1"/><rect class="n0" x="10" y="5" width="1" height="1"/><rect class="n0" x="14" y="5" width="1" height="1"/><rect class="n0" x="1" y="6" width="1" height="1"/><rect class="n0" x="5" y="6" width="1" height="1"/><rect class="n0" x="11" y="6" width="1" height="1"/><rect class="n0" x="14" y="6" width="1" height="1"/><rect class="n0" x="1" y="7" width="1" height="1"/><rect class="n0" x="6" y="7" width="5" height="1"/><rect class="n0" x="14" y="7" width="1" height="1"/><rect class="n0" x="1" y="8" width="1" height="1"/><rect class="n0" x="14" y="8" width="1" height="1"/><rect class="n0" x="1" y="9" width="1" height="1"/><rect class="n0" x="9" y="9" width="6" height="1"/><rect class="n0" x="1" y="10" width="1" height="1"/><rect class="n0" x="9" y="10" width="1" height="1"/><rect class="n0" x="13" y="10" width="1" height="1"/><rect class="n0" x="1" y="11" width="1" height="1"/><rect class="n0" x="9" y="11" width="1" height="1"/><rect class="n0" x="12" y="11" width="1" height="1"/><rect class="n0" x="1" y="12" width="1" height="1"/><rect class="n0" x="9" y="12" width="1" height="1"/><rect class="n0" x="11" y="12" width="1" height="1"/><rect class="n0" x="1" y="13" width="1" height="1"/><rect class="n0" x="9" y="13" width="2" height="1"/><rect class="n0" x="1" y="14" width="9" height="1"/><rect class="n8" x="2" y="2" width="12" height="1"/><rect class="n8" x="2" y="3" width="1" height="1"/><rect class="n8" x="13" y="3" width="1" height="1"/><rect class="n8" x="2" y="4" width="1" height="1"/><rect class="n8" x="13" y="4" width="1" height="1"/><rect class="n8" x="2" y="5" width="1" height="1"/><rect class="n8" x="13" y="5" width="1" height="1"/><rect class="n8" x="2" y="6" width="1" height="1"/><rect class="n8" x="13" y="6" width="1" height="1"/><rect class="n8" x="2" y="7" width="1" height="1"/><rect class="n8" x="13" y="7" width="1" height="1"/><rect class="n8" x="2" y="8" width="1" height="1"/><rect class="n8" x="13" y="8" width="1" height="1"/><rect class="n8" x="2" y="9" width="1" height="1"/><rect class="n8" x="2" y="10" width="1" height="1"/><rect class="n8" x="2" y="11" width="1" height="1"/><rect class="n8" x="2" y="12" width="1" height="1"/><rect class="n8" x="2" y="13" width="7" height="1"/><rect class="a3" x="3" y="3" width="10" height="1"/><rect class="a3" x="3" y="4" width="1" height="1"/><rect class="a3" x="3" y="5" width="1" height="1"/><rect class="a3" x="3" y="6" width="1" height="1"/><rect class="a3" x="3" y="7" width="1" height="1"/><rect class="a3" x="3" y="8" width="1" height="1"/><rect class="a3" x="3" y="9" width="1" height="1"/><rect class="a3" x="3" y="10" width="1" height="1"/><rect class="a3" x="3" y="11" width="1" height="1"/><rect class="a2" x="4" y="4" width="2" height="1"/><rect class="a2" x="7" y="4" width="3" height="1"/><rect class="a2" x="11" y="4" width="2" height="1"/><rect class="a2" x="4" y="5" width="2" height="1"/><rect class="a2" x="7" y="5" width="3" height="1"/><rect class="a2" x="11" y="5" width="2" height="1"/><rect class="a2" x="4" y="6" width="1" height="1"/><rect class="a2" x="6" y="6" width="5" height="1"/><rect class="a2" x="12" y="6" width="1" height="1"/><rect class="a2" x="4" y="7" width="2" height="1"/><rect class="a2" x="11" y="7" width="2" height="1"/><rect class="a2" x="4" y="8" width="9" height="1"/><rect class="a2" x="4" y="9" width="5" height="1"/><rect class="a2" x="4" y="10" width="5" height="1"/><rect class="a2" x="4" y="11" width="5" height="1"/><rect class="a1" x="3" y="12" width="6" height="1"/><rect class="n7" x="10" y="10" width="2" height="1"/><rect class="n7" x="10" y="11" width="1" height="1"/><rect class="n6" x="12" y="10" width="1" height="1"/><rect class="n6" x="11" y="11" width="1" height="1"/><rect class="n6" x="10" y="12" width="1" height="1"/></svg>
+    <!-- marca:fin -->
+  </span>
+  <p id="boot-nombre">CALCO</p>
+</div>
+
+<div class="py-app">
+
+  <!-- ── Titlebar propia: acá no hay marco nativo ─────────────────────────── -->
+  <header class="py-titlebar">
+    <div class="py-brand">
+      <span class="py-pix" data-ico="marca"></span>
+      <span class="py-brand__name" id="marca-nombre">CALCO</span>
+    </div>
+    <!-- Contexto de la vista actual. Lo llena app.js al navegar. -->
+    <span class="py-titlebar__ctx" id="titlebar-ctx"></span>
+    <span class="py-spacer"></span>
+    <div class="py-wincontrols">
+      <button class="py-wc py-sk py-c1" id="win-min" aria-label="Minimizar"><i class="py-ico" data-i="winMin"></i></button>
+      <button class="py-wc py-sk py-c1" id="win-max" aria-label="Maximizar"><i class="py-ico" data-i="winMax"></i></button>
+      <button class="py-wc py-sk py-c1 cierra" id="win-close" aria-label="Cerrar"><i class="py-ico" data-i="x"></i></button>
+    </div>
+  </header>
+
+  <div class="py-body">
+
+    <!-- ── Riel ──────────────────────────────────────────────────────────── -->
+    <nav class="py-rail">
+      <div class="py-rail__top">
+        <button class="py-btn py-sk primary" id="btn-abrir"><i class="py-ico" data-i="plus"></i>Abrir foto</button>
+      </div>
+      <div class="py-rail__nav">
+        <button class="py-nav py-sk" data-view="editor">
+          <span class="py-pix" data-ico="marca"></span><span>Editor</span>
+        </button>
+        <button class="py-nav py-sk" data-view="ajustes">
+          <span class="py-pix" data-ico="ajustes"></span><span>Ajustes</span>
+        </button>
+        <div class="py-rail__label">Atajos</div>
+        <div class="cc-atajos" id="rail-atajos"></div>
+      </div>
+      <div class="py-rail__foot py-copy" id="rail-foot"></div>
+    </nav>
+
+    <!-- ── Vista ─────────────────────────────────────────────────────────── -->
+    <main class="py-main">
+      <div class="py-view" id="view"></div>
+    </main>
+  </div>
+
+  <!-- ── Barra de estado ─────────────────────────────────────────────────── -->
+  <footer class="py-statusbar">
+    <span id="st-capas" data-pista="Memes y textos sobre la foto" data-pista-lado="arriba"></span>
+    <span id="st-foto" data-pista="Tamaño original de la foto de fondo" data-pista-lado="arriba"></span>
+    <span class="py-spacer"></span>
+    <span data-pista="Lo que sale al exportar: el tamaño de una story" data-pista-lado="arriba">1080×1920</span>
+    <span id="st-aspecto" data-pista="Paleta y escala. Se cambian en Ajustes" data-pista-lado="arriba"></span>
+  </footer>
+
+  <!-- Elegir archivos: el diálogo es el de Windows, el input nunca se ve. -->
+  <input type="file" id="cc-archivo" accept="image/*" hidden>
+</div>
+
+<!-- Todo lo que flota (pistas, avisos, modales) se monta acá: fuera del flujo, por encima de todo. -->
+<div id="py-capa"></div>
+
+<script type="module" src="./js/app.js"></script>
+</html>
