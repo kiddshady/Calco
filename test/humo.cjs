@@ -142,6 +142,24 @@ async function correr() {
   const g0 = await fueraDeGrilla(CAPTURAS && 'vacio');
   ok('la interfaz es una grilla pareja de 2×2', g0.malos === 0, `${g0.malos} bloques, el primero en ${g0.primero}`);
 
+  // Los botones de la ventana, con el mouse. Ojo: sendInputEvent entra directo a la página y no
+  // pasa por el hit test de Windows; que los botones no queden bajo la zona de arrastre lo cuida
+  // test/sistema.test.mjs (y se mide de verdad con WM_NCHITTEST, ver el README).
+  const clicEn = async (id) => {
+    const [x, y] = await js(`const b = document.getElementById('${id}').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2];`);
+    const z = win.webContents.getZoomFactor();
+    win.webContents.sendInputEvent({ type: 'mouseDown', x: Math.round(x * z), y: Math.round(y * z), button: 'left', clickCount: 1 });
+    win.webContents.sendInputEvent({ type: 'mouseUp', x: Math.round(x * z), y: Math.round(y * z), button: 'left', clickCount: 1 });
+    await dormir(600);
+  };
+  await clicEn('win-max');
+  ok('Maximizar maximiza', win.isMaximized());
+  ok('y el botón pasa a Restaurar', await js(`return document.getElementById('win-max').getAttribute('aria-label')`) === 'Restaurar');
+  await clicEn('win-max');
+  ok('Restaurar la devuelve', !win.isMaximized());
+  win.setContentSize(1360, 880);
+  await dormir(500);
+
   console.log('\n2. Foto y meme');
   await js(`${FABRICA} await Calco.recibir(await hacer(1500, 2000, '#3a6b4c', '#c9b48a', 'FONDO'));`);
   await dormir(450);

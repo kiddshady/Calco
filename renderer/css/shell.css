@@ -14,7 +14,11 @@ html, body { height: 100%; overflow: hidden; }
   background: var(--n4); box-shadow: inset 0 1px 0 var(--n5), inset 0 -1px 0 var(--n0);
   -webkit-app-region: drag;
 }
-.py-titlebar::after {   /* la barra se deshace en trama hacia los controles */
+/* La barra se deshace en trama hacia los controles. Tiene que ser ::before y no ::after:
+   Chromium arma las zonas de arrastre en orden de documento y la última gana. Un ::after
+   sale después de los controles, hereda el drag de la barra y le tapa a Windows el no-drag
+   de los botones: todo da "barra de título" y ningún clic llega a minimizar ni a cerrar. */
+.py-titlebar::before {
   content: ''; position: absolute; z-index: -1; top: 1px; right: 0; width: 64px; height: 17px;
   background: var(--n3); mask: var(--py-fade-x) 0 0 / 64px 4px repeat-y;
 }

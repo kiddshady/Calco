@@ -74,6 +74,11 @@ for (const archivo of ['index.html', 'js/app.js', 'js/lienzo.js', 'js/pyrite.js'
   ok(`${archivo}: sin emojis ni glifos de ícono`, !hallado, hallado ? `«${hallado[0]}»` : '');
 }
 
+// La trama de la titlebar en un ::after hereda su zona de arrastre y, por ir después de los
+// controles, le tapa a Windows el no-drag de los botones: minimizar, maximizar y cerrar no andan.
+const shellCss = leerTexto('renderer', 'css', 'shell.css').replace(/\/\*[\s\S]*?\*\//g, '');
+ok('shell.css: nada dibujado en .py-titlebar::after (taparía los botones de la ventana)', !/\.py-titlebar::after/.test(shellCss));
+
 console.log('\n4. La fuente');
 const ttfAntes = ['Regular', 'Bold'].map((c) => fs.readFileSync(path.join(RAIZ, 'renderer', 'fonts', `Pyrite-${c}.ttf`)));
 const corrida = spawnSync(process.execPath, [path.join(RAIZ, 'tools', 'font.mjs')], { encoding: 'utf8' });
