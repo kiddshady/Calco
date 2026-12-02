@@ -14,7 +14,7 @@ import Router from './router.js';
 import { iniciarActualizaciones, vistaUpdate, accionUpdate, onUpdate } from './actualizar.js';
 import * as Recorte from './recorte.js';
 import { PISTA_TEXTO, W, H, MX, MY, U, FORMATOS, ORDEN_FORMATOS, AJUSTES_FONDO, tamanoDe, fijarTamano, ESTILOS, ORDEN_ESTILOS, ESTILOS_TEXTO, ORDEN_TEXTO, FUENTES, COLORES,
-  caja, capaEn, contiene, local, imantar, manijas, pintar } from './lienzo.js';
+  caja, capaEn, contiene, local, imantar, manijas, pintar, rectFondo } from './lienzo.js';
 
 const puente = window.pyrite;
 const $ = id => document.getElementById(id);
@@ -86,7 +86,8 @@ function volver(desde, hacia) {
    llevan con él: la posición en proporción a cada lado, y el tamaño en proporción
    al lado corto, así un meme o un texto se ven igual de grandes que antes. */
 function ajustarDoc() {
-  const [w, h] = tamanoDe(escena.formato, escena.fondo);
+  // «Original» sin foto se queda con el tamaño que tenía: pasar la foto a meme no cambia el lienzo.
+  const [w, h] = escena.formato === 'original' && !escena.fondo ? [W, H] : tamanoDe(escena.formato, escena.fondo);
   if (w === W && h === H) return false;
   const fx = w / W, fy = h / H, fu = Math.min(w, h) / Math.min(W, H);
   for (const c of escena.capas) {
@@ -420,6 +421,10 @@ function htmlPropiedades() {
         ${rango('cc-zoom', 'Zoom', 100, 200, Math.round(escena.fondo.zoom * 100), '%')}
         <p class="py-label cc-nota">Arrastrá la foto para encuadrarla. La rueda también hace zoom.</p>
         <p class="py-label cc-nota">Original de ${escena.fondo.iw}×${escena.fondo.ih}</p>
+        <div class="cc-columna">
+          <button class="py-btn py-sk" id="cc-fondo-recortar" data-pista="La pasa a meme y le quita el fondo con la IA" ${recortando ? 'disabled' : ''}>${Icons.html7('tijera')}Quitar fondo</button>
+          <button class="py-btn py-sk" id="cc-fondo-meme" data-pista="La foto pasa a ser una capa encima, que se mueve y se recorta">Pasar a meme</button>
+        </div>
       </div>`;
   }
   if (sel.tipo === 'texto') {
@@ -550,6 +555,13 @@ function cablearPanel() {
     });
   }
   $('cc-quitar-fondo')?.addEventListener('click', quitarFondo);
+  $('cc-fondo-meme')?.addEventListener('click', () => { if (pasarAMeme()) { anotar(); repintarTodo(); } });
+  $('cc-fondo-recortar')?.addEventListener('click', () => {
+    if (!pasarAMeme()) return;
+    anotar();
+    repintarTodo();
+    quitarFondo();
+  });
   $('cc-varita')?.addEventListener('click', () => { varitaOn = !varitaOn; pintarPanel(); ponerCursor(); });
   conRango('cc-tolerancia', v => { tolerancia = v; });
   $('cc-restaurar')?.addEventListener('click', () => {
@@ -637,6 +649,23 @@ async function quitarFondo() {
     marcarRecorte();
     repintarTodo();
   }
+}
+
+/**
+ * La foto de fondo pasa a ser un meme, del tamaño y en el lugar en que se veía, debajo de las
+ * demás capas. El fondo queda vacío: Abrir foto pone uno nuevo. Devuelve la capa nueva.
+ */
+function pasarAMeme() {
+  const f = escena.fondo;
+  if (!f) return null;
+  const r = rectFondo(f);
+  const est = ESTILOS[estado.ajustes?.estilo] ? estado.ajustes.estilo : 'flotante';
+  const c = { id: siguienteId++, tipo: 'meme', bmp: f.bmp, iw: f.iw, ih: f.ih, ancho: Math.round(r.w), rot: 0,
+    estilo: est, radio: ESTILOS[est].radio, sombra: ESTILOS[est].sombra, x: Math.round(r.x + r.w / 2), y: Math.round(r.y + r.h / 2) };
+  escena.capas.unshift(c);
+  escena.fondo = null;
+  sel = c;
+  return c;
 }
 
 /** Un clic con la varita sobre el meme elegido. Devuelve false si el clic no era para ella. */

@@ -371,6 +371,22 @@ async function correr() {
   await tecla('Escape');
   await dormir(300);
 
+  console.log('\n5d. Pasar el fondo a meme');
+  await formato('Original');
+  const capasAntesFondo = await js(`return Calco.escena.capas.length`);
+  ok('el panel del fondo ofrece Quitar fondo y Pasar a meme', await js(`return !!document.getElementById('cc-fondo-recortar') && !!document.getElementById('cc-fondo-meme')`));
+  const gpm = await fueraDeGrilla(CAPTURAS && 'fondo-panel');
+  ok('con los botones del fondo, sigue en la grilla', gpm.malos === 0, `${gpm.malos} bloques, el primero en ${gpm.primero}`);
+  await js(`document.getElementById('cc-fondo-meme').click()`);
+  await dormir(450);
+  ok('Pasar a meme deja la foto como la capa de abajo, elegida, y el fondo vacío',
+    await js(`const c = Calco.escena.capas[0]; return !Calco.escena.fondo && Calco.escena.capas.length === ${capasAntesFondo + 1} && Calco.sel === c && c.iw === 1500 && !!document.getElementById('cc-quitar-fondo')`));
+  ok('en Original, el lienzo conserva el tamaño de la foto', String(await js(`return Calco.tamano()`)) === '1500,2000');
+  await tecla('Z', ['control']);
+  await dormir(450);
+  ok('Ctrl+Z la devuelve al fondo', await js(`return !!Calco.escena.fondo && Calco.escena.capas.length === ${capasAntesFondo}`));
+  await formato('Story');
+
   console.log('\n6. Ajustes y vuelta');
   await ir('ajustes');
   await js(`document.querySelector('#aj-estilo [data-v="pegado"]').click()`);
