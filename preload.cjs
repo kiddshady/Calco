@@ -62,6 +62,15 @@ contextBridge.exposeInMainWorld('pyrite', {
     portapapeles: () => call('calco:portapapeles'),
   },
 
+  /** Actualizaciones: el estado entero llega en cada cambio (src/actualizador.cjs). */
+  update: {
+    estado: () => call('update:estado'),
+    buscar: (opts) => call('update:buscar', opts),
+    descargar: () => call('update:descargar'),
+    instalar: () => call('update:instalar'),
+    onCambio: (cb) => escuchar('update:cambio', cb),
+  },
+
   /** Colección: una carpeta con un archivo por ítem. */
   col: (name) => ({
     list: () => call('col:list', name),

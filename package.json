@@ -2,18 +2,69 @@
   "name": "calco",
   "productName": "Calco",
   "version": "0.1.0",
-  "description": "Calco, una app de escritorio construida sobre Pyrite.",
+  "description": "Stories para Instagram con memes encima: foto de fondo, memes y textos, y un JPG de 1080×1920 listo para subir.",
   "main": "main.cjs",
-  "author": "Fran",
+  "author": "Kidd Shady · Umbrovex Systems <umbrovex@proton.me>",
   "license": "MIT",
+  "copyright": "Copyright © 2026 Kidd Shady · Umbrovex Systems",
+  "homepage": "https://github.com/kiddshady/Calco",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kiddshady/Calco.git"
+  },
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
     "generar": "node tools/font.mjs && node tools/paletas.mjs && node tools/marca.mjs",
-    "test": "node test/sistema.test.mjs && node test/store.test.mjs",
-    "humo": "electron test/humo.cjs"
+    "test": "node test/sistema.test.mjs && node test/store.test.mjs && node test/actualizador.test.mjs",
+    "humo": "electron test/humo.cjs",
+    "build": "electron-builder --win --publish never",
+    "release": "electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
-    "electron": "44.10.1"
+    "electron": "44.10.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.umbrovex.calco",
+    "productName": "Calco",
+    "copyright": "Copyright © 2026 Kidd Shady · Umbrovex Systems",
+    "directories": {
+      "output": "dist"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "kiddshady",
+      "repo": "Calco",
+      "releaseType": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "src/**/*",
+      "renderer/**/*",
+      "build/icon.ico",
+      "build/icon.png",
+      "LICENSE",
+      "package.json",
+      "!data/**",
+      "!test/**",
+      "!tools/**",
+      "!.capturas/**"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    }
   }
 }

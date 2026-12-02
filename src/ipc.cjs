@@ -19,6 +19,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { fileURLToPath } = require('url');
 const store = require('./store.cjs');
+const actualizador = require('./actualizador.cjs');
 const PALETAS = require('./paletas.json');
 
 /* Las colecciones que el renderer puede tocar. Es una lista blanca a
@@ -43,7 +44,7 @@ function handle(channel, fn) {
   });
 }
 
-function register() {
+function register({ alGuardarAjustes } = {}) {
   handle('app:info', () => ({
     name: app.getName(),
     version: app.getVersion(),
@@ -54,7 +55,18 @@ function register() {
   }));
 
   handle('settings:get', () => store.loadSettings());
-  handle('settings:save', (patch) => store.saveSettings(patch));
+  // El main también quiere saber: `cerrarAlTray` decide qué hace la X.
+  handle('settings:save', async (patch) => {
+    const st = await store.saveSettings(patch);
+    alGuardarAjustes?.(st);
+    return st;
+  });
+
+  /* Actualizaciones (src/actualizador.cjs). El estado cambia solo y llega por 'update:cambio'. */
+  handle('update:estado', () => actualizador.leer());
+  handle('update:buscar', (opts) => actualizador.buscar(opts));
+  handle('update:descargar', () => actualizador.descargar());
+  handle('update:instalar', () => actualizador.instalar());
 
   handle('doc:read', (name, fallback = null) => store.doc(name, fallback).read());
   handle('doc:write', (name, data) => store.doc(name).write(data).then(() => true));
@@ -141,4 +153,4 @@ function registerCalco() {
 const IMAGEN = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
   '.gif': 'image/gif', '.bmp': 'image/bmp', '.avif': 'image/avif' };
 
-module.exports = { register: () => { register(); registerCalco(); }, COLLECTIONS };
+module.exports = { register: (opts) => { register(opts); registerCalco(); }, COLLECTIONS };

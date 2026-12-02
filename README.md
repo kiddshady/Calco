@@ -1,33 +1,52 @@
 # Calco
 
 Editor de stories con memes encima: una foto de fondo, memes y textos, y un JPG de
-1080×1920 listo para Instagram. Hecha sobre [Pyrite](S:\tools\Pyrite), la plantilla de
-pixel art de 16 bits: la interfaz es pixel art, la story es una foto normal.
+1080×1920 listo para Instagram. Hecha sobre Pyrite, una plantilla de Electron en pixel art
+de 16 bits: la interfaz es pixel art, la story es una foto normal.
 
-```
-npm start
-npm run dev     # con la consola del renderer en la terminal y F12 para las devtools
-npm test        # las reglas del medio y el almacenamiento
-npm run humo    # arranca la app, carga una foto y un meme, los arrastra, exporta y mide la grilla
-npm run humo -- --capturas   # además deja PNGs en .capturas/ (cada estilo tal como sale en el JPG)
-```
+## Instalar
+
+El instalador de Windows está en [Releases](https://github.com/kiddshady/Calco/releases)
+(`Calco-Setup-<versión>.exe`). Se actualiza solo: busca versiones nuevas al abrir y cada
+cuatro horas, las baja y entran al salir de Calco o al tocar «Reiniciar» en la barra de abajo.
 
 ## Cómo se usa
 
 - **La foto:** «Abrir foto», soltarla sobre el lienzo o Ctrl+V. Con el lienzo vacío, la primera
   imagen que entra es el fondo; las siguientes son memes. Arrastrar la foto la encuadra, la rueda
   le hace zoom.
-- **Los memes:** soltarlos, pegarlos (Ctrl+V lee el portapapeles de Windows) o «Meme». Entran
-  arriba a la derecha, pegados a los márgenes. Se arrastran, la manija de la esquina los agranda
-  y la de arriba los gira (Shift: de a 15°). La rueda cambia el tamaño y Alt+rueda, el giro.
+- **Los memes:** soltarlos, pegarlos o «Meme». Ctrl+V toma lo que haya copiado: una captura de
+  ShareX o de Win+Shift+S, una imagen del navegador, o archivos de imagen copiados en el Explorador.
+  Entran arriba a la derecha, pegados a los márgenes. Se arrastran, la manija de la esquina los
+  agranda y la de arriba los gira (Shift: de a 15°). La rueda cambia el tamaño y Alt+rueda, el giro.
 - **El imán:** al arrastrar, los bordes y el centro se pegan a los márgenes del 6 % y al medio.
   Alt lo suelta mientras arrastrás; en Ajustes se apaga.
 - **Estilos:** Flotante (tarjeta con sombra suave), Pegado (calcomanía con borde blanco),
   Polaroid y Pixel (pixelado, sombra dura, esquinas en escalera). Esquinas y sombra se ajustan
   por capa.
+- **Texto:** estilos Meme, Subtítulo, Comic y Etiqueta; por capa, fuente, color, contorno,
+  negrita, caja y sombra.
 - **Salida:** Exportar (Ctrl+S) guarda `calco_<fecha>.jpg` en Imágenes\Calco. «Al celu» lo
   guarda y se lo pasa a Umbral; Copiar (Ctrl+Shift+C) lo deja en el portapapeles como imagen.
+- **La bandeja:** la X esconde la ventana y Calco queda al lado del reloj, con la story como
+  estaba. Para salir del todo: clic derecho en el ícono, «Salir». Se apaga en Ajustes → Programa.
 - Ctrl+Z / Ctrl+Y deshacen y rehacen, Supr borra, Ctrl+D duplica, las flechas empujan (Shift: más).
+
+## Desarrollo
+
+```
+npm start
+npm run dev     # con la consola del renderer en la terminal y F12 para las devtools
+npm test        # las reglas del medio, el almacenamiento y el actualizador
+npm run humo    # arranca la app, carga una foto y un meme, los arrastra, exporta y mide la grilla
+npm run humo -- --capturas       # además deja PNGs en .capturas/ (cada estilo tal como sale en el JPG)
+npm run humo -- --portapapeles   # además prueba Pegar y Copiar: PISA tu portapapeles, respaldalo antes
+npm run build   # el instalador en dist/
+```
+
+Para publicar: subir la versión en `package.json`, commit y push, y
+`GH_TOKEN=$(gh auth token) npm run release`. El título del release es lo que muestra el aviso
+de actualización: «Calco X.Y.Z — qué trae».
 
 ## El mapa
 
@@ -36,13 +55,16 @@ npm run humo -- --capturas   # además deja PNGs en .capturas/ (cada estilo tal 
 | `renderer/js/lienzo.js` | La escena de 1080×1920: estilos, medidas, imán y `pintar()`, que sirve igual para la vista previa y para el JPG |
 | `renderer/js/app.js` | El editor (gestos, panel, historial, teclado) y Ajustes |
 | `src/ipc.cjs` | Guardar el JPG, copiarlo, mandarlo a Umbral y leer el portapapeles. Solo toca archivos `calco_*.jpg` de su carpeta |
+| `src/bandeja.cjs` | El ícono de la bandeja y su menú |
+| `src/actualizador.cjs`, `renderer/js/actualizar.js` | Las actualizaciones con electron-updater, sobre los releases de este repo |
 | `renderer/js/marca.js` | La marca: la calcomanía con la esquina despegada |
 | `src/paletas.json` | Rodocrosita (la de Calco) y las tres de Pyrite |
 
-Lo de Pyrite (la piel, el shell, los relevos, la escala entera) está documentado en su README.
+Lo de Pyrite (la piel, el shell, los relevos, la escala entera) vive en `renderer/js/pyrite.js`,
+`renderer/css/` y `main.cjs`.
 
 ## Lo que todavía no tiene
 
-- Empaquetado e instalador (Pyrite no trae electron-builder): por ahora se abre con `npm start`.
 - GIFs animados: entra el primer cuadro.
 - Recortar el fondo de un meme para hacerlo sticker.
+- Guardar la story a medio armar: si salís de Calco, se pierde (la X sola no: esconde).

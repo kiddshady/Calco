@@ -14,6 +14,15 @@
 .cc-link { cursor: var(--py-cur-mano, pointer); transition: color var(--py-dur) var(--py-e3); }
 .cc-link:hover { color: var(--a3); }
 
+/* El aviso de versión nueva en la barra de abajo. Botón sin la piel de botón: fondo y borde
+   propios en cero, si no hereda el biselado gris del navegador. */
+.cc-st-update {
+  margin: 0; padding: 0; border: 0; background: none; font: inherit; line-height: inherit;
+  color: var(--a3); cursor: var(--py-cur-mano, pointer); transition: color var(--py-dur) var(--py-e3);
+}
+.cc-st-update:hover { color: var(--a4); }
+.cc-st-update:disabled { color: var(--n7); cursor: default; }
+
 .cc-editor { flex: 1; min-height: 0; display: flex; gap: 8px; padding: 0 10px 10px; }
 
 /* El escenario: el hueco donde se ubica la story. app.js la mide y la centra con Math.floor. */

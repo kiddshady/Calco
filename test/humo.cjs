@@ -273,6 +273,20 @@ async function correr() {
 
   if (PORTAPAPELES) await portapapeles();
 
+  console.log('\n6c. La bandeja');
+  ok('hay ícono en la bandeja', require('../src/bandeja.cjs').existe());
+  await ir('ajustes');
+  ok('el interruptor de la bandeja arranca prendido', await js(`return document.getElementById('aj-tray')?.checked === true`));
+  ok('y la fila de actualizaciones dice que acá no hay nada que actualizar', await js(`return /código fuente/.test(document.getElementById('aj-update-fila')?.textContent || '')`));
+  await ir('editor');
+  const capasAntes = await js(`return Calco.escena.capas.length`);
+  await js(`document.getElementById('win-close').click()`);
+  await dormir(400);
+  ok('la X esconde la ventana en vez de cerrarla', !win.isDestroyed() && !win.isVisible());
+  win.show();
+  await dormir(400);
+  ok('al volver, la story sigue armada', await js(`return Calco.escena.capas.length`) === capasAntes && capasAntes > 0);
+
   console.log('\n7. La consola');
   ok('sin errores ni advertencias del renderer', consola.length === 0, consola.slice(0, 3).join(' · '));
 }
@@ -322,5 +336,7 @@ app.whenReady().then(async () => {
   console.log(`\n═══ ${pass} ok · ${fail} fallas ═══`);
   process.exitCode = fail ? 1 : 0;
   fs.rmSync(DIR, { recursive: true, force: true });
+  // app.exit() no pasa por will-quit: sin esto el ícono queda de fantasma en la bandeja.
+  require('../src/bandeja.cjs').destruir();
   app.exit(process.exitCode);
 });

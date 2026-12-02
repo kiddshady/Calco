@@ -32,6 +32,17 @@ const path = require('path');
 const ipc = require('./src/ipc.cjs');
 const store = require('./src/store.cjs');
 const PALETAS = require('./src/paletas.json');
+const bandeja = require('./src/bandeja.cjs');
+const actualizador = require('./src/actualizador.cjs');
+
+/* ── La X esconde ────────────────────────────────────────────────────────────
+   Con `cerrarAlTray` (Ajustes → Programa, prendido de fábrica) la X esconde la
+   ventana y Calco sigue en la bandeja, con la story armada como quedó. Un
+   cierre que esconde no puede trabar los cierres de verdad: `saliendo` es esa
+   llave, y la levantan el menú de la bandeja, el reinicio del actualizador y
+   apagar Windows. */
+let saliendo = false;
+let cerrarAlTray = true;
 
 /* Tamaños en píxeles lógicos. 680×440 es con lo que nace: el editor quiere alto para la story. */
 const LOGICO_W = 680;
@@ -189,6 +200,13 @@ function createWindow(state, cfg) {
   win.on('unmaximize', () => { pushMaximized(); saveWindowState(); });
   win.on('resize', saveWindowState);
   win.on('move', saveWindowState);
+  // Apagar o cerrar la sesión de Windows no pasa por la X: ahí se cierra de verdad.
+  win.on('query-session-end', () => { saliendo = true; });
+  win.on('close', (e) => {
+    if (saliendo || !cerrarAlTray || !bandeja.existe()) return;
+    e.preventDefault();
+    win.hide();
+  });
 
   // Nada de navegación fuera de la app; los links externos van al navegador.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -233,13 +251,41 @@ ipcMain.handle('win:set-scale', async (_e, z) => {
 
 async function abrir() {
   const cfg = await store.loadSettings();
+  cerrarAlTray = cfg.cerrarAlTray !== false;
   createWindow(await loadWindowState(cfg), cfg);
 }
 
-app.whenReady().then(() => {
+/** Trae la ventana al frente: desde la bandeja o desde un segundo arranque. */
+function mostrarVentana() {
+  if (!win || win.isDestroyed()) { abrir(); return; }
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+/* ── Un solo Calco a la vez ──────────────────────────────────────────────────
+   Con la ventana escondida en la bandeja, abrir Calco otra vez desde el menú
+   Inicio levantaría una segunda, vacía. La que llega segunda le pasa el turno a
+   la que ya estaba y se va. El humo (CALCO_DATA propio) corre aparte: así se
+   puede probar con tu Calco abierto. */
+const unica = process.env.CALCO_DATA ? true : app.requestSingleInstanceLock();
+if (!unica) app.quit();
+else app.on('second-instance', mostrarVentana);
+
+app.whenReady().then(async () => {
+  if (!unica) return;
+  // Windows firma los avisos y agrupa la barra de tareas con este id: es el appId del instalador.
+  app.setAppUserModelId('com.umbrovex.calco');
   Menu.setApplicationMenu(null);
-  ipc.register();
-  return abrir();
+  ipc.register({ alGuardarAjustes: (st) => { cerrarAlTray = st?.cerrarAlTray !== false; } });
+  bandeja.crear({ mostrar: mostrarVentana, salir: () => { saliendo = true; app.quit(); } });
+  await abrir();
+  /* Actualizaciones: busca un rato después de abrir y cada cuatro horas. Una
+     versión nueva se baja sola y entra al cerrar Calco, o al reiniciar desde la
+     barra de abajo (src/actualizador.cjs). */
+  actualizador.iniciar(() => win, { autoDescargar: true });
+  setTimeout(() => actualizador.buscar({ manual: false }), 6000);
+  setInterval(() => actualizador.buscar({ manual: false }), 4 * 60 * 60 * 1000);
 });
 
 app.on('window-all-closed', () => {
@@ -249,3 +295,9 @@ app.on('window-all-closed', () => {
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) abrir();
 });
+
+/* Los cierres de verdad. `quitAndInstall` del actualizador dispara
+   `before-quit`: sin esta línea la ventana se escondería en vez de cerrarse y
+   la versión nueva no entraría nunca. */
+app.on('before-quit', () => { saliendo = true; });
+app.on('will-quit', () => bandeja.destruir());

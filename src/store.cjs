@@ -58,6 +58,7 @@ const DEFAULT_SETTINGS = {
   movimiento: 'cuadros',   // 'cuadros' | 'suave'
   /** De Calco. */
   estilo: 'flotante',      // con qué estilo entra cada meme nuevo
+  cerrarAlTray: true,      // la X esconde la ventana y Calco sigue en la bandeja
   guias: true,             // imantar a los márgenes al arrastrar
   estiloTexto: 'meme',     // con qué estilo nace cada texto nuevo (el último que se eligió)
 };

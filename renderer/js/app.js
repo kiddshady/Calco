@@ -10,6 +10,7 @@
 import { esc, Icons, relevar, avisar, iniciar, salir, paleta, paletaActual,
   movimiento, movimientoActual, reescalar, color } from './pyrite.js';
 import Router from './router.js';
+import { iniciarActualizaciones, vistaUpdate, accionUpdate, onUpdate } from './actualizar.js';
 import { W, H, MX, MY, ESTILOS, ORDEN_ESTILOS, ESTILOS_TEXTO, ORDEN_TEXTO, FUENTES, COLORES,
   caja, capaEn, contiene, imantar, manijas, pintar } from './lienzo.js';
 
@@ -697,6 +698,25 @@ function pintarAspecto() {
   $('st-aspecto').textContent = `${titulo(paletaActual())} · ${estado.escalas.z}×`;
 }
 
+/** La fila de actualizaciones de Ajustes. Cambia con relevar(): nada de golpe. */
+let ultimoUpdate = '';
+function pintarUpdate() {
+  const fila = $('aj-update-fila');
+  if (!fila) return;
+  const v = vistaUpdate();
+  const clave = `${v.texto}|${v.boton}|${v.apagado}`;
+  if (clave === ultimoUpdate && fila.childNodes.length) return;
+  const primera = !fila.childNodes.length;
+  ultimoUpdate = clave;
+  const pintar = () => {
+    fila.innerHTML = `<div><b class="py-data">Actualizaciones</b><p class="py-label">${esc(v.texto)}</p></div>
+      <button class="py-btn py-sk" id="aj-update" ${v.apagado ? 'disabled' : ''}>${esc(v.boton)}</button>`;
+    $('aj-update').addEventListener('click', accionUpdate);
+  };
+  // El porcentaje de la descarga cambia seguido: ese va directo, sin trama.
+  if (primera || /^Bajando/.test(v.texto)) { fila.replaceChildren(); pintar(); } else relevar(fila, pintar, { mantener: true });
+}
+
 function vistaAjustes() {
   const seg = (id, opciones, actual) => `<div class="py-seg" id="${id}">${opciones.map(([v, rotulo, apagado]) =>
     `<button class="py-btn py-sk" data-v="${v}" aria-pressed="${String(v) === String(actual)}"${apagado ? ' disabled' : ''}>${rotulo}</button>`).join('')}</div>`;
@@ -739,6 +759,16 @@ function vistaAjustes() {
         </div>
       </section>
       <section class="py-win py-sk py-c3 py-shadow ap-panel">
+        <h2 class="py-win__bar">Programa</h2>
+        <div class="py-win__body">
+          <div class="ap-ajuste">
+            <div><b class="py-data">Seguir en la bandeja</b><p class="py-label">La X esconde la ventana y la story queda como estaba. Para salir del todo, clic derecho en el ícono de la bandeja</p></div>
+            <label class="py-opt"><input type="checkbox" class="py-switch py-sk py-c1" id="aj-tray" ${estado.ajustes.cerrarAlTray !== false ? 'checked' : ''}></label>
+          </div>
+          <div class="ap-ajuste" id="aj-update-fila"></div>
+        </div>
+      </section>
+      <section class="py-win py-sk py-c3 py-shadow ap-panel">
         <h2 class="py-win__bar">Datos</h2>
         <div class="py-win__body">
           <div class="ap-dato"><span class="py-label">Stories</span><span class="py-data py-copy">Imágenes\\Calco</span></div>
@@ -750,6 +780,9 @@ function vistaAjustes() {
 
   $('aj-estilo').addEventListener('cambio', e => guardarAjuste({ estilo: e.detail }));
   $('aj-guias').addEventListener('change', e => guardarAjuste({ guias: e.target.checked }));
+  $('aj-tray').addEventListener('change', e => guardarAjuste({ cerrarAlTray: e.target.checked }));
+  ultimoUpdate = '';
+  pintarUpdate();
   $('aj-paleta').addEventListener('cambio', async e => {
     guardarAjuste({ paleta: e.detail });
     await paleta(e.detail);
@@ -814,6 +847,8 @@ async function arrancar() {
   pintarAtajos();
 
   $('rail-foot').textContent = `v${estado.info.version}`;
+  iniciarActualizaciones({ hayTrabajo: () => !vacia() });
+  onUpdate(() => { if (Router.name === 'ajustes') pintarUpdate(); });
   pintarAspecto();
   pintarEstado();
   Router.go('editor');
