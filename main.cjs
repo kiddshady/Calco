@@ -27,7 +27,7 @@
    dejarían la escala en un valor cualquiera.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-const { app, BrowserWindow, ipcMain, screen, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, shell, Menu, Notification } = require('electron');
 const path = require('path');
 const ipc = require('./src/ipc.cjs');
 const store = require('./src/store.cjs');
@@ -206,6 +206,7 @@ function createWindow(state, cfg) {
     if (saliendo || !cerrarAlTray || !bandeja.existe()) return;
     e.preventDefault();
     win.hide();
+    avisarBandeja();
   });
 
   // Nada de navegación fuera de la app; los links externos van al navegador.
@@ -253,6 +254,23 @@ async function abrir() {
   const cfg = await store.loadSettings();
   cerrarAlTray = cfg.cerrarAlTray !== false;
   createWindow(await loadWindowState(cfg), cfg);
+}
+
+/* La primera vez que la X esconde, Windows lo cuenta: si no, parece que Calco
+   se cerró y la story se perdió. Una sola vez en la vida; después ya se sabe. */
+async function avisarBandeja() {
+  if (!Notification.isSupported()) return;
+  const st = await store.loadSettings().catch(() => null);
+  if (!st || st.avisoBandeja) return;
+  await store.saveSettings({ avisoBandeja: true }).catch(() => {});
+  const n = new Notification({
+    title: 'Calco sigue en la bandeja',
+    body: 'Tu story quedó como estaba. Para volver, clic en el ícono; para salir del todo, clic derecho y Salir.',
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    silent: true,
+  });
+  n.on('click', mostrarVentana);
+  n.show();
 }
 
 /** Trae la ventana al frente: desde la bandeja o desde un segundo arranque. */

@@ -24,6 +24,8 @@ const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'calco-humo-'));
 const SALIDA = path.join(DIR, 'salida');
 process.env.CALCO_DATA = DIR;
 process.env.CALCO_SALIDA = SALIDA;
+// El aviso de «sigue en la bandeja» ya dado: si no, cada humo te tira una notificación de Windows.
+fs.writeFileSync(path.join(DIR, 'settings.json'), JSON.stringify({ avisoBandeja: true }));
 const CAPTURAS = process.argv.includes('--capturas') ? path.join(__dirname, '..', '.capturas') : null;
 if (CAPTURAS) fs.mkdirSync(CAPTURAS, { recursive: true });
 const PORTAPAPELES = process.argv.includes('--portapapeles');
@@ -283,6 +285,7 @@ async function correr() {
   await js(`document.getElementById('win-close').click()`);
   await dormir(400);
   ok('la X esconde la ventana en vez de cerrarla', !win.isDestroyed() && !win.isVisible());
+  ok('y no vuelve a avisar lo de la bandeja', JSON.parse(fs.readFileSync(path.join(DIR, 'settings.json'), 'utf8')).avisoBandeja === true);
   win.show();
   await dormir(400);
   ok('al volver, la story sigue armada', await js(`return Calco.escena.capas.length`) === capasAntes && capasAntes > 0);
