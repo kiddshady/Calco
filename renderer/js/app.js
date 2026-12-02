@@ -10,7 +10,8 @@
 import { esc, Icons, relevar, avisar, iniciar, salir, paleta, paletaActual,
   movimiento, movimientoActual, reescalar, color } from './pyrite.js';
 import Router from './router.js';
-import { W, H, MX, MY, ESTILOS, ORDEN_ESTILOS, caja, capaEn, contiene, imantar, manijas, pintar } from './lienzo.js';
+import { W, H, MX, MY, ESTILOS, ORDEN_ESTILOS, ESTILOS_TEXTO, ORDEN_TEXTO, FUENTES, COLORES,
+  caja, capaEn, contiene, imantar, manijas, pintar } from './lienzo.js';
 
 const puente = window.pyrite;
 const $ = id => document.getElementById(id);
@@ -94,13 +95,18 @@ function nuevoMeme(bmp) {
 }
 
 function nuevoTexto() {
-  const c = { id: siguienteId++, tipo: 'texto', texto: 'Pa cuando', tam: 96, color: 'blanco', rot: 0, x: W / 2, y: Math.round(H * 0.78) };
+  const est = ESTILOS_TEXTO[estado.ajustes?.estiloTexto] ? estado.ajustes.estiloTexto : 'meme';
+  const c = { id: siguienteId++, tipo: 'texto', texto: 'Pa cuando', tam: 96, rot: 0, x: W / 2, y: Math.round(H * 0.78),
+    estiloTexto: est, ...sinNombre(ESTILOS_TEXTO[est]) };
   escena.capas.push(c);
   sel = c;
   anotar();
   repintarTodo();
   setTimeout(() => { const t = $('cc-texto'); if (t) { t.focus(); t.select(); } }, 0);
 }
+
+/** Los valores de un estilo de texto, sin su nombre: lo que se copia a la capa. */
+function sinNombre({ nombre, ...valores }) { return valores; }
 
 /** Una imagen que llega por cualquier lado. Con el lienzo vacío es la foto; si no, un meme. */
 async function recibir(blob, { comoFondo = null } = {}) {
@@ -326,7 +332,7 @@ const nombreCapa = c => (c.tipo === 'texto' ? `Texto ${c.texto ? `«${c.texto}»
 function htmlCapas() {
   const filas = [...escena.capas].reverse().map(c => `
     <div class="py-list__row" role="option" data-id="${c.id}" aria-selected="${c === sel}">
-      <span>${esc(nombreCapa(c))}</span><span>${c.tipo === 'texto' ? 'Texto' : ESTILOS[c.estilo].nombre}</span>
+      <span>${esc(nombreCapa(c))}</span><span>${c.tipo === 'texto' ? (ESTILOS_TEXTO[c.estiloTexto]?.nombre || 'Texto') : ESTILOS[c.estilo].nombre}</span>
     </div>`).join('');
   const fondo = `
     <div class="py-list__row" role="option" data-id="fondo" aria-selected="${!sel}">
@@ -355,6 +361,15 @@ const rango = (id, rotulo, min, max, valor, sufijo = '') => `
 
 const giroVisible = r => Math.max(-45, Math.min(45, r));
 
+/** Un desplegable de Pyrite con su rótulo al costado. Las opciones van por nombre. */
+const desplegable = (id, rotulo, lista, actual) => `
+  <div class="cc-fila"><span class="py-label">${rotulo}</span>
+    <div class="py-select cc-select" id="${id}" data-opciones="${Object.values(lista).map(v => v.nombre).join('|')}" data-valor="${(lista[actual] || Object.values(lista)[0]).nombre}"></div>
+  </div>`;
+const llavePorNombre = (lista, nombre) => Object.keys(lista).find(k => lista[k].nombre === nombre);
+const interruptor = (id, rotulo, prendido, pista) =>
+  `<button class="py-btn py-sk" id="${id}" aria-pressed="${!!prendido}" data-pista="${pista}">${rotulo}</button>`;
+
 function htmlPropiedades() {
   if (!sel) {
     if (!escena.fondo) return `<h2 class="py-win__bar">Fondo</h2><div class="py-win__body"><p class="py-label cc-nota">Abrí una foto, soltala sobre el lienzo o pegala con Ctrl+V.</p></div>`;
@@ -370,13 +385,18 @@ function htmlPropiedades() {
     return `
       <h2 class="py-win__bar">Texto</h2>
       <div class="py-win__body">
+        <div class="py-seg cc-estilos" id="cc-estilo-texto">
+          ${ORDEN_TEXTO.map(e => `<button class="py-btn py-sk" data-v="${e}" aria-pressed="${sel.estiloTexto === e}">${ESTILOS_TEXTO[e].nombre}</button>`).join('')}
+        </div>
         <div class="py-field py-sk" id="cc-texto-campo"><input id="cc-texto" maxlength="60" spellcheck="false" value="${esc(sel.texto)}"></div>
+        ${desplegable('cc-fuente', 'Fuente', FUENTES, sel.fuente)}
+        ${desplegable('cc-color', 'Color', COLORES, sel.color)}
         ${rango('cc-tam', 'Tamaño', 0, 100, Math.round((sel.tam - 32) / 1.6))}
-        <div class="cc-prop"><span class="py-label">Color</span>
-          <div class="py-seg cc-seg2" id="cc-color">
-            <button class="py-btn py-sk" data-v="blanco" aria-pressed="${sel.color !== 'negro'}">Blanco</button>
-            <button class="py-btn py-sk" data-v="negro" aria-pressed="${sel.color === 'negro'}">Negro</button>
-          </div>
+        ${rango('cc-contorno', 'Contorno', 0, 60, sel.contorno ?? 48)}
+        <div class="cc-interruptores">
+          ${interruptor('cc-negrita', 'Negrita', sel.negrita, 'Letra más gruesa')}
+          ${interruptor('cc-caja', 'Caja', sel.caja, 'El texto sobre una plaquita, como en Instagram')}
+          ${interruptor('cc-sombrita', 'Sombra', sel.sombra, 'Sombra suave abajo, como los subtítulos')}
         </div>
         ${rango('cc-giro', 'Giro', -45, 45, giroVisible(sel.rot), '°')}
       </div>`;
@@ -448,7 +468,27 @@ function cablearPanel() {
     pintarPanel();
     pedir();
   });
-  $('cc-color')?.addEventListener('cambio', e => { sel.color = e.detail; anotar(); pedir(); });
+  // Texto: el estilo pisa todo lo de la capa menos lo escrito, el tamaño y el giro.
+  $('cc-estilo-texto')?.addEventListener('cambio', e => {
+    Object.assign(sel, { estiloTexto: e.detail, ...sinNombre(ESTILOS_TEXTO[e.detail]) });
+    guardarAjuste({ estiloTexto: e.detail });   // el próximo texto nace con este
+    anotar();
+    pintarPanel();
+    pedir();
+  });
+  $('cc-fuente')?.addEventListener('cambio', e => { sel.fuente = llavePorNombre(FUENTES, e.detail); anotar(); pedir(); });
+  $('cc-color')?.addEventListener('cambio', e => { sel.color = llavePorNombre(COLORES, e.detail); anotar(); pedir(); });
+  conRango('cc-contorno', v => { sel.contorno = v; });
+  for (const [id, campo] of [['cc-negrita', 'negrita'], ['cc-caja', 'caja'], ['cc-sombrita', 'sombra']]) {
+    const b = $(id);
+    if (!b) continue;
+    b.addEventListener('click', () => {
+      sel[campo] = !sel[campo];
+      b.setAttribute('aria-pressed', String(sel[campo]));
+      anotar();
+      pedir();
+    });
+  }
   $('cc-hacerfondo')?.addEventListener('click', () => {
     const c = sel;
     escena.capas.splice(escena.capas.indexOf(c), 1);
@@ -788,7 +828,7 @@ async function arrancar() {
 }
 
 // A mano en las devtools y en el humo.
-window.Calco = { escena, get sel() { return sel; }, recibir, exportar, renderFinal, ESTILOS };
+window.Calco = { escena, get sel() { return sel; }, recibir, exportar, renderFinal, ESTILOS, ESTILOS_TEXTO };
 
 arrancar().catch(err => {
   console.error('[arranque]', err);

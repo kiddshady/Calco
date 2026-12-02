@@ -36,7 +36,50 @@ const rad = g => (g * Math.PI) / 180;
 /* ── Medidas de una capa ─────────────────────────────────────────────────── */
 
 const medidor = new OffscreenCanvas(1, 1).getContext('2d');
-export const fuenteTexto = tam => `${Math.round(tam)}px Impact, "Arial Black", sans-serif`;
+
+/* ── Texto ───────────────────────────────────────────────────────────────────
+   Fuentes que vienen con Windows (no hay que cargar nada) y colores con su contorno.
+   Los estilos de texto son puntos de partida: después cada capa ajusta lo suyo. */
+export const FUENTES = {
+  impact: { nombre: 'Impact', css: 'Impact, "Arial Black", sans-serif' },
+  arialblack: { nombre: 'Arial Black', css: '"Arial Black", Arial, sans-serif' },
+  segoeblack: { nombre: 'Segoe Black', css: '"Segoe UI Black", "Segoe UI", sans-serif' },
+  arial: { nombre: 'Arial', css: 'Arial, sans-serif' },
+  bahnschrift: { nombre: 'Bahnschrift', css: 'Bahnschrift, Arial, sans-serif' },
+  comic: { nombre: 'Comic Sans', css: '"Comic Sans MS", cursive' },
+  georgia: { nombre: 'Georgia', css: 'Georgia, serif' },
+  courier: { nombre: 'Courier', css: '"Courier New", monospace' },
+};
+export const COLORES = {
+  blanco: { nombre: 'Blanco', relleno: '#ffffff', borde: '#000000' },
+  amarillo: { nombre: 'Amarillo', relleno: '#ffe01a', borde: '#000000' },
+  negro: { nombre: 'Negro', relleno: '#000000', borde: '#ffffff' },
+  rosa: { nombre: 'Rosa', relleno: '#ff4fa8', borde: '#000000' },
+  cian: { nombre: 'Cian', relleno: '#2fe3ff', borde: '#000000' },
+  rojo: { nombre: 'Rojo', relleno: '#ff2b2b', borde: '#ffffff' },
+};
+// contorno: 0–60 (el deslizador); el trazo mide tam·contorno/300.
+export const ESTILOS_TEXTO = {
+  meme: { nombre: 'Meme', fuente: 'impact', color: 'blanco', contorno: 48, negrita: false, caja: false, sombra: false },
+  subtitulo: { nombre: 'Subtítulo', fuente: 'arial', color: 'amarillo', contorno: 18, negrita: true, caja: false, sombra: true },
+  comic: { nombre: 'Comic', fuente: 'comic', color: 'blanco', contorno: 42, negrita: true, caja: false, sombra: false },
+  etiqueta: { nombre: 'Etiqueta', fuente: 'arial', color: 'negro', contorno: 0, negrita: true, caja: true, sombra: false },
+};
+export const ORDEN_TEXTO = ['meme', 'subtitulo', 'comic', 'etiqueta'];
+
+export const fuenteTexto = c =>
+  `${c.negrita ? 700 : 400} ${Math.round(c.tam)}px ${(FUENTES[c.fuente] || FUENTES.impact).css}`;
+const trazo = c => (c.tam * (c.contorno ?? 48)) / 300;
+const colorDe = c => COLORES[c.color] || COLORES.blanco;
+
+/** Las medidas del texto: el ancho y dónde va la línea de base para quedar centrado en su caja. */
+function medirTexto(c) {
+  medidor.font = fuenteTexto(c);
+  const m = medidor.measureText(c.texto || ' ');
+  // La altura sale de la fuente y no de las letras escritas: así la caja no salta al tipear una "g".
+  const asc = m.fontBoundingBoxAscent * 0.78, desc = m.fontBoundingBoxDescent * 0.5;
+  return { w: Math.max(c.tam * 0.4, m.width), alto: asc + desc, base: (asc - desc) / 2 };
+}
 
 /**
  * La caja de una capa, sin girar y centrada en (0,0): ancho y alto totales (marco incluido)
@@ -44,9 +87,9 @@ export const fuenteTexto = tam => `${Math.round(tam)}px Impact, "Arial Black", s
  */
 export function caja(c) {
   if (c.tipo === 'texto') {
-    medidor.font = fuenteTexto(c.tam);
-    const w = Math.max(c.tam * 0.6, medidor.measureText(c.texto || ' ').width) + c.tam * 0.2;
-    const h = c.tam * 1.12;
+    const t = medirTexto(c);
+    const [px, py] = c.caja ? [c.tam * 0.32, c.tam * 0.2] : [c.tam * 0.08, c.tam * 0.12];
+    const w = t.w + 2 * px + trazo(c), h = t.alto + 2 * py + trazo(c);
     return { bw: w, bh: h, cx: -w / 2, cy: -h / 2, cw: w, ch: h };
   }
   const cw = c.ancho, ch = c.ancho * (c.ih / c.iw);
@@ -239,18 +282,36 @@ function pintarTexto(ctx, c) {
   ctx.save();
   ctx.translate(c.x, c.y);
   ctx.rotate(rad(c.rot));
-  ctx.font = fuenteTexto(c.tam);
+  const col = colorDe(c), t = medirTexto(c), lw = trazo(c);
+  if (c.caja) {
+    // Etiqueta: el texto sobre una plaquita del color del contorno, como los textos de Instagram.
+    const { bw, bh } = caja(c);
+    ctx.beginPath();
+    ctx.roundRect(-bw / 2, -bh / 2, bw, bh, c.tam * 0.22);
+    ctx.fillStyle = col.borde;
+    ctx.fill();
+  }
+  ctx.font = fuenteTexto(c);
   ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  ctx.textBaseline = 'alphabetic';
   ctx.lineJoin = 'round';
   ctx.miterLimit = 2;
-  const blanco = c.color !== 'negro';
-  ctx.lineWidth = c.tam * 0.16;
-  ctx.strokeStyle = blanco ? '#000' : '#fff';
-  ctx.fillStyle = blanco ? '#fff' : '#000';
-  const y = c.tam * 0.04;   // Impact se sienta un poco alto con "middle"
-  ctx.strokeText(c.texto, 0, y);
-  ctx.fillText(c.texto, 0, y);
+  if (c.sombra) {
+    // La de los subtítulos: corta y suave, para que se lea sobre cualquier foto.
+    // shadowBlur y shadowOffset van en píxeles del lienzo: no siguen la escala ni el giro.
+    const { a, b } = ctx.getTransform(), k = Math.hypot(a, b);
+    ctx.shadowColor = 'rgba(0,0,0,.55)';
+    ctx.shadowBlur = c.tam * 0.12 * k;
+    ctx.shadowOffsetY = c.tam * 0.05 * k;
+  }
+  if (lw > 0) {
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = c.caja ? col.relleno : col.borde;
+    ctx.strokeText(c.texto, 0, t.base);
+    ctx.shadowColor = 'transparent';   // la sombra ya la dio el contorno: dos veces la oscurece
+  }
+  ctx.fillStyle = col.relleno;
+  ctx.fillText(c.texto, 0, t.base);
   ctx.restore();
 }
 

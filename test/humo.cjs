@@ -210,6 +210,31 @@ async function correr() {
   await js(`const t = document.getElementById('cc-texto'); t.value = 'yo papá Dios'; t.dispatchEvent(new Event('input')); t.blur();`);
   await dormir(200);
   ok('el texto se escribe en la capa', await js(`return Calco.sel.texto`) === 'yo papá Dios');
+  await js(`document.querySelector('#cc-estilo-texto [data-v="subtitulo"]').click()`);
+  await dormir(400);
+  ok('Subtítulo lo pone amarillo, en Arial y con sombra', await js(`const c = Calco.sel; return c.color === 'amarillo' && c.fuente === 'arial' && c.sombra && c.texto === 'yo papá Dios'`));
+  await js(`document.querySelector('#cc-fuente .py-btn').click()`);
+  await dormir(250);
+  await js(`[...document.querySelectorAll('#cc-fuente .py-menu__it')].find(i => i.textContent === 'Comic Sans').click()`);
+  await dormir(300);
+  ok('el desplegable cambia la fuente', await js(`return Calco.sel.fuente`) === 'comic');
+  await js(`document.getElementById('cc-caja').click()`);
+  await dormir(200);
+  ok('el interruptor de caja se prende', await js(`return Calco.sel.caja === true && document.getElementById('cc-caja').getAttribute('aria-pressed') === 'true'`));
+  // Cada estilo de texto tal como sale en el JPG, sin la selección encima.
+  if (CAPTURAS) {
+    for (const est of ['meme', 'subtitulo', 'comic', 'etiqueta']) {
+      const b64 = await js(`const c = Calco.sel, antes = { ...c }; const { nombre, ...v } = Calco.ESTILOS_TEXTO['${est}'];
+        Object.assign(c, v);
+        const u8 = await Calco.renderFinal('image/png');
+        Object.assign(c, antes);
+        let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+        return btoa(s);`);
+      fs.writeFileSync(path.join(CAPTURAS, `texto-${est}.png`), Buffer.from(b64, 'base64'));
+    }
+  }
+  await js(`document.querySelector('#cc-estilo-texto [data-v="meme"]').click()`);
+  await dormir(400);
   await dormir(300);
   const g2 = await fueraDeGrilla(CAPTURAS && 'texto');
   ok('con el panel de texto, sigue en la grilla', g2.malos === 0, `${g2.malos} bloques, el primero en ${g2.primero}`);

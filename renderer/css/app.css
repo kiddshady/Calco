@@ -61,8 +61,12 @@
 .cc-prop__cab .py-data { line-height: 12px; }
 .cc-nota { line-height: 12px; }
 
-.cc-estilos { display: grid; grid-template-columns: 77px 77px; gap: 2px; }
-.cc-seg2 { display: grid; grid-template-columns: 77px 77px; gap: 2px; }
+.cc-estilos { display: grid; grid-template-columns: 75px 75px; gap: 2px; }
+.cc-fila { display: flex; justify-content: space-between; }
+.cc-fila .py-label { margin-top: 3px; }
+.cc-select .py-btn { width: 110px; min-width: 0; }
+.cc-select .py-menu { min-width: 110px; }
+.cc-interruptores { display: flex; gap: 2px; }
 .cc-props .py-field { margin-bottom: 1px; }
 
 /* ── Ajustes ─────────────────────────────────────────────────────────────── */

@@ -59,6 +59,7 @@ const DEFAULT_SETTINGS = {
   /** De Calco. */
   estilo: 'flotante',      // con qué estilo entra cada meme nuevo
   guias: true,             // imantar a los márgenes al arrastrar
+  estiloTexto: 'meme',     // con qué estilo nace cada texto nuevo (el último que se eligió)
 };
 
 /** Migraciones: cada función lleva el archivo de la versión N a la N+1.
