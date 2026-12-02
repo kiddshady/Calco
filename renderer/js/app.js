@@ -120,9 +120,9 @@ async function recibir(blob, { comoFondo = null } = {}) {
 
 async function pegar() {
   try {
-    const png = await puente.calco.portapapeles();
-    if (!png) { avisar('No hay ninguna imagen copiada', 'error'); return; }
-    await recibir(new Blob([png], { type: 'image/png' }));
+    const imagenes = await puente.calco.portapapeles();
+    if (!imagenes.length) { avisar('No hay ninguna imagen copiada', 'error'); return; }
+    for (const { tipo, bytes } of imagenes) await recibir(new Blob([bytes], { type: tipo }));
   } catch (err) {
     avisar(`No se pudo pegar: ${err.message}`, 'error');
   }

@@ -12,11 +12,12 @@
    renderer escribe try/catch normal en vez de chequear banderas.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-const { ipcMain, app, clipboard, nativeImage, shell } = require('electron');
+const { ipcMain, app, clipboard, ClipboardItem, shell } = require('electron');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
 const { spawn } = require('child_process');
+const { fileURLToPath } = require('url');
 const store = require('./store.cjs');
 const PALETAS = require('./paletas.json');
 
@@ -106,17 +107,38 @@ function registerCalco() {
     spawn(UMBRAL, [f], { detached: true, stdio: 'ignore' }).unref();
     return true;
   });
-  handle('calco:copiar', (bytes) => {
-    const img = nativeImage.createFromBuffer(Buffer.from(bytes));
-    if (img.isEmpty()) throw new Error('la imagen salió vacía');
-    clipboard.writeImage(img);
+  // Desde Electron 44 el clipboard del main es el de la web: sin readImage ni writeImage.
+  handle('calco:copiar', async (bytes) => {
+    const png = Buffer.from(bytes);
+    if (!png.length) throw new Error('la imagen salió vacía');
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) })]);
     return true;
   });
-  // El portapapeles de Windows: una imagen copiada del navegador, de WhatsApp o de una captura.
-  handle('calco:portapapeles', () => {
-    const img = clipboard.readImage();
-    return img.isEmpty() ? null : img.toPNG();
+  // Lo que haya copiado: una imagen (ShareX, el navegador, WhatsApp, Win+Shift+S)
+  // o archivos copiados en el Explorador, que llegan como text/uri-list.
+  handle('calco:portapapeles', async () => {
+    const items = await clipboard.read();
+    for (const item of items) {
+      const tipo = item.types.find((t) => t.startsWith('image/'));
+      if (tipo) return [{ tipo, bytes: Buffer.from(await (await item.getType(tipo)).arrayBuffer()) }];
+    }
+    for (const item of items) {
+      if (!item.types.includes('text/uri-list')) continue;
+      const lista = await (await item.getType('text/uri-list')).text();
+      const rutas = lista.split(/\r?\n/).map((u) => u.trim()).filter((u) => u.startsWith('file:'))
+        .map((u) => fileURLToPath(u)).filter((r) => IMAGEN[path.extname(r).toLowerCase()]);
+      const salida = [];
+      for (const r of rutas.slice(0, 12)) {
+        const st = await fsp.stat(r).catch(() => null);
+        if (st && st.isFile() && st.size <= 80 * 1024 * 1024) salida.push({ tipo: IMAGEN[path.extname(r).toLowerCase()], bytes: await fsp.readFile(r) });
+      }
+      return salida;
+    }
+    return [];
   });
 }
+
+const IMAGEN = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.gif': 'image/gif', '.bmp': 'image/bmp', '.avif': 'image/avif' };
 
 module.exports = { register: () => { register(); registerCalco(); }, COLLECTIONS };

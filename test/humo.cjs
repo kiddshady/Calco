@@ -11,7 +11,8 @@
    segundos y se cierra sola: Chromium no recompone una ventana oculta, y acá
    las capturas son parte del test.
 
-   No prueba Copiar ni Pegar: las dos pisarían tu portapapeles de verdad.
+   Copiar y Pegar pisan tu portapapeles de verdad: solo se prueban con
+   `npm run humo -- --portapapeles`, y lo copiado hay que respaldarlo antes.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 const { app, BrowserWindow, nativeImage } = require('electron');
@@ -25,6 +26,7 @@ process.env.CALCO_DATA = DIR;
 process.env.CALCO_SALIDA = SALIDA;
 const CAPTURAS = process.argv.includes('--capturas') ? path.join(__dirname, '..', '.capturas') : null;
 if (CAPTURAS) fs.mkdirSync(CAPTURAS, { recursive: true });
+const PORTAPAPELES = process.argv.includes('--portapapeles');
 
 // Si la ventana se cierra antes de tiempo, Electron termina solo y con código 0:
 // el test quedaría incompleto y "pasando". Nace en 1 y solo el resumen lo baja.
@@ -269,8 +271,45 @@ async function correr() {
   await tecla('Delete');
   ok('Supr lo borra', await js(`return Calco.escena.capas.length`) === 2);
 
+  if (PORTAPAPELES) await portapapeles();
+
   console.log('\n7. La consola');
   ok('sin errores ni advertencias del renderer', consola.length === 0, consola.slice(0, 3).join(' · '));
+}
+
+/** Solo con --portapapeles: pisa el portapapeles real, así que quien lo corra lo respalda antes. */
+async function portapapeles() {
+  console.log('\n6b. El portapapeles (pisa el tuyo)');
+  const { clipboard, ClipboardItem } = require('electron');
+  const { execFileSync } = require('child_process');
+  const capas = () => js(`return Calco.escena.capas.length`);
+  const ultima = () => js(`const c = Calco.escena.capas.at(-1); return c.iw + 'x' + c.ih`);
+  // Una captura de 320×180, como la que deja ShareX.
+  const px = Buffer.alloc(320 * 180 * 4, 0);
+  for (let i = 0; i < px.length; i += 4) { px[i] = 60; px[i + 1] = 160; px[i + 2] = 220; px[i + 3] = 255; }
+  const png = nativeImage.createFromBitmap(px, { width: 320, height: 180 }).toPNG();
+  await clipboard.write([new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) })]);
+  const antes = await capas();
+  await tecla('V', ['control']);
+  await dormir(700);
+  ok('Ctrl+V con una imagen copiada suma una capa', await capas() === antes + 1);
+  ok('y es la imagen copiada, de 320×180', await ultima() === '320x180', await ultima());
+
+  // Archivos copiados en el Explorador.
+  const archivo = path.join(DIR, 'copiada.png');
+  fs.writeFileSync(archivo, nativeImage.createFromBitmap(Buffer.alloc(240 * 400 * 4, 200), { width: 240, height: 400 }).toPNG());
+  execFileSync('powershell', ['-NoProfile', '-Command', `Set-Clipboard -Path '${archivo}'`]);
+  await tecla('V', ['control']);
+  await dormir(700);
+  ok('Ctrl+V con un archivo copiado en el Explorador lo suma', await capas() === antes + 2 && await ultima() === '240x400', await ultima());
+
+  win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+  await js(`document.getElementById('cc-copiar').click()`);
+  await dormir(1500);
+  const items = await clipboard.read();
+  const item = items.find((i) => i.types.includes('image/png'));
+  const copiada = item ? nativeImage.createFromBuffer(Buffer.from(await (await item.getType('image/png')).arrayBuffer())).getSize() : null;
+  ok('Copiar deja la story de 1080×1920 en el portapapeles', copiada?.width === 1080 && copiada?.height === 1920, JSON.stringify(copiada));
 }
 
 app.whenReady().then(async () => {
