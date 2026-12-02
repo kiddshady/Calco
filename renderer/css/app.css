@@ -49,6 +49,7 @@
 }
 .cc-lienzo[data-sobre="mover"] { cursor: var(--py-cur-mano, pointer); }
 .cc-lienzo[data-sobre="escala"], .cc-lienzo[data-sobre="giro"] { cursor: var(--py-cur-mano, pointer); }
+.cc-lienzo[data-sobre="ancho"] { cursor: ew-resize; }
 
 .cc-vacio {
   position: absolute; display: grid; justify-items: center; row-gap: 3px; padding: 12px 6px 10px;
@@ -84,6 +85,14 @@
 /* Botones que no entran de a dos en el ancho del panel: uno debajo del otro, del ancho que piden. */
 .cc-columna { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .cc-props .py-field { margin-bottom: 1px; }
+/* El campo del texto: varios renglones, crece de a 12 (app.js lo mide) y sin barra de desplazamiento nativa. */
+.py-field.cc-area { height: auto; }
+.py-field.cc-area textarea {
+  appearance: none; border: 0; outline: 0; background: none; margin: 0; padding: 0; resize: none;
+  flex: 1; min-width: 0; height: 12px; font: inherit; line-height: 12px; color: var(--n8); overflow-y: auto;
+  scrollbar-width: none; caret-color: var(--a3); cursor: inherit; user-select: text; -webkit-user-select: text;
+}
+.py-field.cc-area textarea::placeholder { color: var(--n6); }
 
 /* ── Ajustes ─────────────────────────────────────────────────────────────── */
 

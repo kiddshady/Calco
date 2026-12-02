@@ -111,13 +111,66 @@ const colorDe = c => COLORES[c.color] || COLORES.blanco;
 export const PISTA_TEXTO = 'Escribí acá';
 const escrito = (c) => (c.texto || '').trim().length > 0;
 
-/** Las medidas del texto: el ancho y dónde va la línea de base para quedar centrado en su caja. */
+/* ── Renglones ───────────────────────────────────────────────────────────────
+   Cada Enter es un renglón, y además las palabras que no entran en el ancho
+   máximo bajan (una palabra sola más ancha se parte por letras). El máximo es
+   `anchoTexto`, el que fija la manija del costado; sin él, el 90 % del
+   documento, así un texto largo nunca se sale de la imagen. La caja abraza a lo
+   escrito: un «NO» no queda en una caja de lado a lado. */
+export const anchoMinTexto = c => c.tam * 0.6;
+
+function partirPalabra(palabra, max) {
+  const trozos = [];
+  let t = '';
+  for (const ch of palabra) {
+    if (t && medidor.measureText(t + ch).width > max) { trozos.push(t); t = ch; } else t += ch;
+  }
+  if (t) trozos.push(t);
+  return trozos;
+}
+
+function renglones(texto, max) {
+  const salida = [];
+  for (const parrafo of texto.split('\n')) {
+    if (!max) { salida.push(parrafo); continue; }
+    let linea = '';
+    for (const palabra of parrafo.split(/ +/)) {
+      const prueba = linea ? `${linea} ${palabra}` : palabra;
+      if (medidor.measureText(prueba).width <= max) { linea = prueba; continue; }
+      if (linea) salida.push(linea);
+      const trozos = medidor.measureText(palabra).width > max ? partirPalabra(palabra, max) : [palabra];
+      salida.push(...trozos.slice(0, -1));
+      linea = trozos.at(-1) || '';
+    }
+    salida.push(linea);
+  }
+  return salida;
+}
+
+/** Las medidas del texto: los renglones, el ancho y dónde va la línea de base de cada uno. */
 function medirTexto(c) {
   medidor.font = fuenteTexto(c);
-  const m = medidor.measureText(escrito(c) ? c.texto : PISTA_TEXTO);
+  const max = c.anchoTexto || Math.max(anchoMinTexto(c), W * 0.9 - 2 * margenTexto(c).px);
+  const lineas = renglones(escrito(c) ? c.texto : PISTA_TEXTO, max);
+  const m = medidor.measureText(lineas[0] || ' ');
   // La altura sale de la fuente y no de las letras escritas: así la caja no salta al tipear una "g".
   const asc = m.fontBoundingBoxAscent * 0.78, desc = m.fontBoundingBoxDescent * 0.5;
-  return { w: Math.max(c.tam * 0.4, m.width), alto: asc + desc, base: (asc - desc) / 2 };
+  const uno = asc + desc, paso = uno * 1.14;
+  const ancho = Math.max(...lineas.map(l => medidor.measureText(l).width));
+  const alto = uno + (lineas.length - 1) * paso;
+  return {
+    lineas,
+    w: Math.max(c.tam * 0.4, ancho),
+    alto,
+    // La línea de base de cada renglón, medida desde el centro de la caja.
+    bases: lineas.map((_, i) => -alto / 2 + uno / 2 + i * paso + (asc - desc) / 2),
+  };
+}
+
+/** Lo que el texto agrega alrededor de sus renglones: el aire (más con caja) y el contorno. */
+export function margenTexto(c) {
+  const [px, py] = c.caja ? [c.tam * 0.32, c.tam * 0.2] : [c.tam * 0.08, c.tam * 0.12];
+  return { px: px + trazo(c) / 2, py: py + trazo(c) / 2 };
 }
 
 /**
@@ -126,9 +179,8 @@ function medirTexto(c) {
  */
 export function caja(c) {
   if (c.tipo === 'texto') {
-    const t = medirTexto(c);
-    const [px, py] = c.caja ? [c.tam * 0.32, c.tam * 0.2] : [c.tam * 0.08, c.tam * 0.12];
-    const w = t.w + 2 * px + trazo(c), h = t.alto + 2 * py + trazo(c);
+    const t = medirTexto(c), { px, py } = margenTexto(c);
+    const w = t.w + 2 * px, h = t.alto + 2 * py;
     return { bw: w, bh: h, cx: -w / 2, cy: -h / 2, cw: w, ch: h };
   }
   const cw = c.ancho, ch = c.ancho * (c.ih / c.iw);
@@ -418,7 +470,6 @@ function pintarMeme(ctx, k, c) {
 function pintarTexto(ctx, c, ui) {
   const vacio = !escrito(c);
   if (vacio && !ui) return;
-  const texto = vacio ? PISTA_TEXTO : c.texto;
   ctx.save();
   if (vacio) ctx.globalAlpha = 0.5;
   ctx.translate(c.x, c.y);
@@ -448,11 +499,11 @@ function pintarTexto(ctx, c, ui) {
   if (lw > 0) {
     ctx.lineWidth = lw;
     ctx.strokeStyle = c.caja ? col.relleno : col.borde;
-    ctx.strokeText(texto, 0, t.base);
+    t.lineas.forEach((l, i) => ctx.strokeText(l, 0, t.bases[i]));
     ctx.shadowColor = 'transparent';   // la sombra ya la dio el contorno: dos veces la oscurece
   }
   ctx.fillStyle = col.relleno;
-  ctx.fillText(texto, 0, t.base);
+  t.lineas.forEach((l, i) => ctx.fillText(l, 0, t.bases[i]));
   ctx.restore();
 }
 
@@ -492,10 +543,12 @@ export function manijas(c, k, px) {
   const { bh } = caja(c);
   const co = Math.cos(rad(c.rot)), si = Math.sin(rad(c.rot));
   const ly = -bh / 2 - lejos;
+  const { bw } = caja(c);
   return {
     escala: bd,
     giro: [c.x - ly * si, c.y + ly * co],
     arriba: [c.x - (-bh / 2) * si, c.y + (-bh / 2) * co],
+    ancho: c.tipo === 'texto' ? [c.x + (bw / 2) * co, c.y + (bw / 2) * si] : null,
   };
 }
 
@@ -540,5 +593,6 @@ function pintarUI(ctx, k, escena, { sel, guias = [], colores, px }) {
     ctx.fillStyle = colores.brillo; ctx.fillRect(lx, ly, 7 * px, px); ctx.fillRect(lx, ly, px, 7 * px);
   };
   cuadro(m.escala.map(a), colores.sel);
+  if (m.ancho) cuadro(m.ancho.map(a), colores.guia);
   cuadro([gx, gy], colores.giro);
 }

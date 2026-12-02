@@ -37,7 +37,9 @@ cuatro horas, las baja y entran al salir de Calco o al tocar «Reiniciar» en la
   Polaroid y Pixel (pixelado, sombra dura, esquinas en escalera). Esquinas y sombra se ajustan
   por capa.
 - **Texto:** estilos Meme, Subtítulo, Comic y Etiqueta; por capa, fuente, color, contorno,
-  negrita, caja y sombra.
+  negrita, caja y sombra. Varios renglones: Enter baja de renglón, y la manija del costado (la
+  celeste) fija el ancho de la caja para que las palabras se reacomoden. Sin tocarla, un texto
+  largo baja solo antes de salirse de la imagen.
 - **Salida:** Exportar (Ctrl+S) guarda `calco_<fecha>.jpg` en Imágenes\Calco. «Al celu» lo
   guarda y se lo pasa a Umbral; Copiar (Ctrl+Shift+C) lo deja en el portapapeles como imagen.
 - **La bandeja:** la X esconde la ventana y Calco queda al lado del reloj, con la story como

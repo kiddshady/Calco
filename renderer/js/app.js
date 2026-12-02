@@ -14,7 +14,7 @@ import Router from './router.js';
 import { iniciarActualizaciones, vistaUpdate, accionUpdate, onUpdate } from './actualizar.js';
 import * as Recorte from './recorte.js';
 import { PISTA_TEXTO, W, H, MX, MY, U, FORMATOS, ORDEN_FORMATOS, AJUSTES_FONDO, tamanoDe, fijarTamano, ESTILOS, ORDEN_ESTILOS, ESTILOS_TEXTO, ORDEN_TEXTO, FUENTES, COLORES,
-  caja, capaEn, contiene, local, imantar, manijas, pintar, rectFondo } from './lienzo.js';
+  caja, capaEn, contiene, local, imantar, manijas, pintar, rectFondo, margenTexto, anchoMinTexto } from './lienzo.js';
 
 const puente = window.pyrite;
 const $ = id => document.getElementById(id);
@@ -94,7 +94,7 @@ function ajustarDoc() {
   for (const c of escena.capas) {
     c.x = Math.round(c.x * fx);
     c.y = Math.round(c.y * fy);
-    if (c.tipo === 'texto') c.tam *= fu; else c.ancho = Math.round(c.ancho * fu);
+    if (c.tipo === 'texto') { c.tam *= fu; if (c.anchoTexto) c.anchoTexto *= fu; } else c.ancho = Math.round(c.ancho * fu);
   }
   if (escena.fondo) { escena.fondo.dx *= fx; escena.fondo.dy *= fy; }
   fijarTamano(w, h);
@@ -274,6 +274,7 @@ function queHay(px, py) {
     const m = manijas(sel, k, devicePixelRatio);
     const cerca = ([x, y]) => Math.hypot(px - x, py - y) <= 6 * u;
     if (cerca(m.escala)) return { tipo: 'escala', capa: sel };
+    if (m.ancho && cerca(m.ancho)) return { tipo: 'ancho', capa: sel };
     if (cerca(m.giro)) return { tipo: 'giro', capa: sel };
   }
   const c = capaEn(escena, px, py);
@@ -297,7 +298,8 @@ function alApretar(e) {
   lienzo.setPointerCapture(e.pointerId);
 
   if (que.tipo === 'mover') gesto = { tipo: 'mover', c: sel, dx: sel.x - px, dy: sel.y - py };
-  else if (que.tipo === 'escala') gesto = { tipo: 'escala', c: sel, d0: Math.hypot(px - sel.x, py - sel.y) || 1, ancho0: sel.ancho, tam0: sel.tam };
+  else if (que.tipo === 'escala') gesto = { tipo: 'escala', c: sel, d0: Math.hypot(px - sel.x, py - sel.y) || 1, ancho0: sel.ancho, tam0: sel.tam, anchoTexto0: sel.anchoTexto };
+  else if (que.tipo === 'ancho') gesto = { tipo: 'ancho', c: sel };
   else if (que.tipo === 'giro') gesto = { tipo: 'giro', c: sel };
   else if (escena.fondo) gesto = { tipo: 'fondo', x0: px, y0: py, dx0: escena.fondo.dx, dy0: escena.fondo.dy };
   pedir();
@@ -315,9 +317,16 @@ function alMover(e) {
     c.x = Math.round(x); c.y = Math.round(y);
   } else if (gesto.tipo === 'escala') {
     const f = Math.max(0.05, Math.hypot(px - c.x, py - c.y) / gesto.d0);
-    if (c.tipo === 'texto') c.tam = Math.round(Math.min(400, Math.max(24, gesto.tam0 * f)));
+    if (c.tipo === 'texto') {
+      c.tam = Math.round(Math.min(400 * U, Math.max(24 * U, gesto.tam0 * f)));
+      if (gesto.anchoTexto0) c.anchoTexto = gesto.anchoTexto0 * (c.tam / gesto.tam0);
+    }
     else c.ancho = Math.round(Math.min(W * 1.2, Math.max(W * 0.08, gesto.ancho0 * f)));
     sincronizarPanel();
+  } else if (gesto.tipo === 'ancho') {
+    // La caja crece para los dos lados: el centro no se mueve y el texto se reacomoda adentro.
+    const lx = local(c, px, py)[0];
+    c.anchoTexto = Math.round(Math.max(anchoMinTexto(c), 2 * Math.abs(lx) - 2 * margenTexto(c).px));
   } else if (gesto.tipo === 'giro') {
     let g = (Math.atan2(py - c.y, px - c.x) * 180) / Math.PI + 90;
     if (g > 180) g -= 360;
@@ -348,7 +357,11 @@ function alRueda(e) {
   if (c) {
     if (c !== sel) { sel = c; pintarPanel(); }
     if (e.altKey) c.rot = Math.max(-180, Math.min(180, c.rot + paso * 2));
-    else if (c.tipo === 'texto') c.tam = Math.round(Math.min(400, Math.max(24, c.tam * (1 + paso * 0.05))));
+    else if (c.tipo === 'texto') {
+      const t = Math.round(Math.min(400 * U, Math.max(24 * U, c.tam * (1 + paso * 0.05))));
+      if (c.anchoTexto) c.anchoTexto *= t / c.tam;
+      c.tam = t;
+    }
     else c.ancho = Math.round(Math.min(W * 1.2, Math.max(W * 0.08, c.ancho * (1 + paso * 0.05))));
   } else if (escena.fondo) {
     escena.fondo.zoom = Math.min(2, Math.max(1, escena.fondo.zoom * (1 + paso * 0.04)));
@@ -361,7 +374,7 @@ function alRueda(e) {
 
 /* ── Panel de capas ──────────────────────────────────────────────────────── */
 
-const nombreCapa = c => (c.tipo === 'texto' ? (c.texto.trim() ? `Texto «${c.texto}»` : 'Texto vacío') : `Meme ${escena.capas.filter(x => x.tipo === 'meme').indexOf(c) + 1}`);
+const nombreCapa = c => (c.tipo === 'texto' ? (c.texto.trim() ? `Texto «${c.texto.replace(/\s+/g, ' ')}»` : 'Texto vacío') : `Meme ${escena.capas.filter(x => x.tipo === 'meme').indexOf(c) + 1}`);
 
 function htmlCapas() {
   const filas = [...escena.capas].reverse().map(c => `
@@ -435,7 +448,7 @@ function htmlPropiedades() {
         <div class="py-seg cc-estilos" id="cc-estilo-texto">
           ${ORDEN_TEXTO.map(e => `<button class="py-btn py-sk" data-v="${e}" aria-pressed="${sel.estiloTexto === e}">${ESTILOS_TEXTO[e].nombre}</button>`).join('')}
         </div>
-        <div class="py-field py-sk" id="cc-texto-campo"><input id="cc-texto" maxlength="60" spellcheck="false" placeholder="${PISTA_TEXTO}" value="${esc(sel.texto)}"></div>
+        <div class="py-field py-sk cc-area" id="cc-texto-campo"><textarea id="cc-texto" maxlength="240" rows="1" spellcheck="false" placeholder="${PISTA_TEXTO}">${esc(sel.texto)}</textarea></div>
         ${desplegable('cc-fuente', 'Fuente', FUENTES, sel.fuente)}
         ${desplegable('cc-color', 'Color', COLORES, sel.color)}
         ${rango('cc-tam', 'Tamaño', 0, 100, tamVisible(sel))}
@@ -513,7 +526,11 @@ function cablearPanel() {
   conRango('cc-radio', v => { sel.radio = v; });
   conRango('cc-sombra', v => { sel.sombra = v; });
   conRango('cc-giro', v => { sel.rot = v; });
-  conRango('cc-tam', v => { sel.tam = (32 + v * 1.6) * U; });
+  conRango('cc-tam', v => {
+    const t = (32 + v * 1.6) * U;
+    if (sel.anchoTexto) sel.anchoTexto *= t / sel.tam;
+    sel.tam = t;
+  });
   $('cc-formato')?.addEventListener('cambio', e => {
     escena.formato = llavePorNombre(FORMATOS, e.detail);
     guardarAjuste({ formato: escena.formato });   // el próximo documento nace con este
@@ -588,7 +605,11 @@ function cablearPanel() {
       if (fila) fila.textContent = nombreCapa(sel);
     });
     t.addEventListener('change', anotar);
-    t.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') t.blur(); });
+    t.addEventListener('keydown', e => { if (e.key === 'Escape') t.blur(); });
+    // Crece con lo escrito, de a renglones de 12 píxeles, hasta cinco; más allá se desplaza.
+    const crecer = () => { t.style.height = '12px'; t.style.height = `${Math.min(60, Math.ceil(t.scrollHeight / 12) * 12)}px`; };
+    t.addEventListener('input', crecer);
+    crecer();
   }
 }
 
@@ -843,7 +864,7 @@ function cablearSoltar() {
 function cablearTeclado() {
   document.addEventListener('keydown', e => {
     if (document.querySelector('.py-modal')) return;
-    const enCampo = e.target.tagName === 'INPUT' && e.target.type !== 'range';
+    const enCampo = (e.target.tagName === 'INPUT' && e.target.type !== 'range') || e.target.tagName === 'TEXTAREA';
     const ctrl = e.ctrlKey || e.metaKey, tecla = e.key.toLowerCase();
     if (ctrl && tecla === 'o') { e.preventDefault(); elegirArchivo(true); return; }
     if (Router.name !== 'editor' || enCampo) return;
@@ -1045,7 +1066,7 @@ async function arrancar() {
 }
 
 // A mano en las devtools y en el humo.
-window.Calco = { escena, get sel() { return sel; }, tamano: () => [W, H], quitarFondo, clicVarita, get varita() { return varitaOn; }, recibir, exportar, renderFinal, ESTILOS, ESTILOS_TEXTO };
+window.Calco = { escena, get sel() { return sel; }, tamano: () => [W, H], manijasSel: () => sel && manijas(sel, k, devicePixelRatio), caja, quitarFondo, clicVarita, get varita() { return varitaOn; }, recibir, exportar, renderFinal, ESTILOS, ESTILOS_TEXTO };
 
 arrancar().catch(err => {
   console.error('[arranque]', err);

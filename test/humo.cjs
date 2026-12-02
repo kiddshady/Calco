@@ -248,6 +248,31 @@ async function correr() {
   }
   await js(`document.querySelector('#cc-estilo-texto [data-v="meme"]').click()`);
   await dormir(400);
+
+  // Renglones: la manija del costado achica la caja y el texto baja.
+  const escribir = (t) => js(`const a = document.getElementById('cc-texto'); a.value = ${JSON.stringify(t)}; a.dispatchEvent(new Event('input')); a.dispatchEvent(new Event('change'));`);
+  await escribir('uno dos tres cuatro cinco seis siete');
+  await dormir(200);
+  const caja1 = await js(`const b = Calco.caja(Calco.sel); return [b.bw, b.bh]`);
+  const [mx, my] = await js(`return Calco.manijasSel().ancho`);
+  await arrastrar(await enPantalla(mx, my), await enPantalla(mx - caja1[0] * 0.3, my));
+  await dormir(300);
+  const caja2 = await js(`const b = Calco.caja(Calco.sel); return [b.bw, b.bh, Calco.sel.anchoTexto]`);
+  ok('un texto largo no se sale de la imagen: baja solo', caja1[0] <= 1080 * 0.9 + 1, JSON.stringify(caja1));
+  ok('la manija del costado achica la caja y el texto baja de renglón', caja2[2] > 0 && caja2[0] < caja1[0] * 0.8 && caja2[1] > caja1[1] * 1.3, JSON.stringify([caja1, caja2]));
+  if (CAPTURAS) await fueraDeGrilla('texto-renglones');
+  await tecla('Z', ['control']);
+  await dormir(300);
+  ok('Ctrl+Z devuelve el ancho de antes', await js(`const b = Calco.caja(Calco.sel); return !Calco.sel.anchoTexto && Math.abs(b.bh - ${caja1[1]}) < 1`));
+  await escribir('arriba');
+  await dormir(200);
+  const unRenglon = await js(`return Calco.caja(Calco.sel).bh`);
+  await escribir('arriba\nabajo');
+  await dormir(200);
+  const dosRenglones = await js(`return [Calco.caja(Calco.sel).bh, JSON.stringify(Calco.sel.texto)]`);
+  ok('un Enter en el campo es un renglón más', dosRenglones[0] > unRenglon * 1.5, JSON.stringify([unRenglon, dosRenglones]));
+  await escribir('yo papá Dios');
+  await dormir(200);
   await dormir(300);
   const g2 = await fueraDeGrilla(CAPTURAS && 'texto');
   ok('con el panel de texto, sigue en la grilla', g2.malos === 0, `${g2.malos} bloques, el primero en ${g2.primero}`);
