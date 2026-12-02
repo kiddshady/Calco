@@ -62,6 +62,7 @@ const DEFAULT_SETTINGS = {
   avisoBandeja: false,     // si ya se avisó una vez que la X no cierra
   guias: true,             // imantar a los márgenes al arrastrar
   estiloTexto: 'meme',     // con qué estilo nace cada texto nuevo (el último que se eligió)
+  formato: 'story',        // el tamaño del documento: story, post, cuadrado, horizontal u original
 };
 
 /** Migraciones: cada función lleva el archivo de la versión N a la N+1.

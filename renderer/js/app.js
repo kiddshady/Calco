@@ -1,6 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    CALCO — la app
-   Una foto de fondo, memes y textos encima, y una story de 1080×1920 al final.
+   Una foto de fondo, memes y textos encima, y un JPG al final: una story de
+   1080×1920 de entrada, o el formato que se elija en el panel del fondo.
 
    El estado de la escena vive acá (`escena`), no en el DOM: la vista del editor
    se puede repintar entera (al volver de Ajustes, al cambiar la escala) y el
@@ -11,7 +12,7 @@ import { esc, Icons, relevar, avisar, iniciar, salir, paleta, paletaActual,
   movimiento, movimientoActual, reescalar, color } from './pyrite.js';
 import Router from './router.js';
 import { iniciarActualizaciones, vistaUpdate, accionUpdate, onUpdate } from './actualizar.js';
-import { PISTA_TEXTO, W, H, MX, MY, ESTILOS, ORDEN_ESTILOS, ESTILOS_TEXTO, ORDEN_TEXTO, FUENTES, COLORES,
+import { PISTA_TEXTO, W, H, MX, MY, U, FORMATOS, ORDEN_FORMATOS, AJUSTES_FONDO, tamanoDe, fijarTamano, ESTILOS, ORDEN_ESTILOS, ESTILOS_TEXTO, ORDEN_TEXTO, FUENTES, COLORES,
   caja, capaEn, contiene, imantar, manijas, pintar } from './lienzo.js';
 
 const puente = window.pyrite;
@@ -26,7 +27,7 @@ const estado = {
 };
 
 /** La escena: lo único que importa mientras se edita. */
-const escena = { fondo: null, capas: [] };
+const escena = { fondo: null, capas: [], formato: 'story' };
 let sel = null;          // la capa elegida (null = el fondo)
 let guias = [];          // las guías del imán, mientras se arrastra
 let siguienteId = 1;
@@ -47,15 +48,18 @@ Icons.add7('duplicar', ['.......', '####...', '#..####', '#..#..#', '####..#', '
 /* ── Historial: deshacer y rehacer ───────────────────────────────────────── */
 
 const atras = [], adelante = [];
+// El tamaño viaja en la foto: las coordenadas de las capas solo tienen sentido con el suyo.
 const foto = () => ({
   fondo: escena.fondo ? { ...escena.fondo } : null,
   capas: escena.capas.map(c => ({ ...c })),
   sel: sel ? escena.capas.indexOf(sel) : -1,
+  formato: escena.formato, w: W, h: H,
 });
 let previo = foto();
 
 /** Se llama DESPUÉS de cada cambio terminado (soltar el mouse, soltar un deslizador). */
 function anotar() {
+  ajustarDoc();
   atras.push(previo);
   if (atras.length > 80) atras.shift();
   adelante.length = 0;
@@ -67,9 +71,29 @@ function volver(desde, hacia) {
   const f = desde.pop();
   escena.fondo = f.fondo;
   escena.capas = f.capas;
+  escena.formato = f.formato;
+  fijarTamano(f.w, f.h);
   sel = escena.capas[f.sel] || null;
   previo = foto();
   repintarTodo();
+}
+
+/* ── El tamaño del documento ─────────────────────────────────────────────────
+   Lo deciden el formato y, en «Original», la foto. Cuando cambia, las capas se
+   llevan con él: la posición en proporción a cada lado, y el tamaño en proporción
+   al lado corto, así un meme o un texto se ven igual de grandes que antes. */
+function ajustarDoc() {
+  const [w, h] = tamanoDe(escena.formato, escena.fondo);
+  if (w === W && h === H) return false;
+  const fx = w / W, fy = h / H, fu = Math.min(w, h) / Math.min(W, H);
+  for (const c of escena.capas) {
+    c.x = Math.round(c.x * fx);
+    c.y = Math.round(c.y * fy);
+    if (c.tipo === 'texto') c.tam *= fu; else c.ancho = Math.round(c.ancho * fu);
+  }
+  if (escena.fondo) { escena.fondo.dx *= fx; escena.fondo.dy *= fy; }
+  fijarTamano(w, h);
+  return true;
 }
 
 /* ── Imágenes que entran ─────────────────────────────────────────────────── */
@@ -78,26 +102,26 @@ function volver(desde, hacia) {
 const bitmapDe = blob => createImageBitmap(blob, { imageOrientation: 'from-image' });
 
 function ponerFondo(bmp) {
-  escena.fondo = { bmp, iw: bmp.width, ih: bmp.height, zoom: 1, dx: 0, dy: 0 };
+  escena.fondo = { bmp, iw: bmp.width, ih: bmp.height, zoom: 1, dx: 0, dy: 0, ajuste: 'llenar' };
   sel = null;
 }
 
 function nuevoMeme(bmp) {
   const est = ESTILOS[estado.ajustes?.estilo] ? estado.ajustes.estilo : 'flotante';
-  const c = { id: siguienteId++, tipo: 'meme', bmp, iw: bmp.width, ih: bmp.height, ancho: Math.round(W * 0.44),
+  const c = { id: siguienteId++, tipo: 'meme', bmp, iw: bmp.width, ih: bmp.height, ancho: Math.round(Math.min(W, H) * 0.44),
     rot: 0, estilo: est, radio: ESTILOS[est].radio, sombra: ESTILOS[est].sombra, x: 0, y: 0 };
   // Como en la story de la foto: arriba a la derecha, pegado a los márgenes. Los siguientes, en cascada.
   const { bw, bh } = caja(c);
   const n = escena.capas.filter(x => x.tipo === 'meme').length;
-  c.x = Math.round(W - MX - bw / 2 - n * 40);
-  c.y = Math.round(MY + bh / 2 + n * 40);
+  c.x = Math.round(W - MX - bw / 2 - n * 40 * U);
+  c.y = Math.round(MY + bh / 2 + n * 40 * U);
   escena.capas.push(c);
   sel = c;
 }
 
 function nuevoTexto() {
   const est = ESTILOS_TEXTO[estado.ajustes?.estiloTexto] ? estado.ajustes.estiloTexto : 'meme';
-  const c = { id: siguienteId++, tipo: 'texto', texto: '', tam: 96, rot: 0, x: W / 2, y: Math.round(H * 0.78),
+  const c = { id: siguienteId++, tipo: 'texto', texto: '', tam: 96 * U, rot: 0, x: W / 2, y: Math.round(H * 0.78),
     estiloTexto: est, ...sinNombre(ESTILOS_TEXTO[est]) };
   escena.capas.push(c);
   sel = c;
@@ -187,7 +211,7 @@ async function copiar() {
 function pintarUltimo() {
   const el = $('st-ultimo');
   if (!el) return;
-  el.textContent = estado.ultimo ? `Última: ${estado.ultimo.split(/[\\/]/).pop()}` : '1080×1920, lista para Instagram';
+  el.textContent = estado.ultimo ? `Última: ${estado.ultimo.split(/[\\/]/).pop()}` : `${W}×${H}, ${FORMATOS[escena.formato].pista.toLowerCase()}`;
   el.classList.toggle('cc-link', !!estado.ultimo);
 }
 
@@ -206,7 +230,7 @@ function dibujar() {
 const pedir = () => { if (!cuadro) cuadro = requestAnimationFrame(dibujar); };
 
 /**
- * Ubica el lienzo: el más grande 9:16 que entra en el escenario, en píxeles lógicos enteros
+ * Ubica el lienzo: el más grande con la proporción del documento que entra en el escenario, en píxeles lógicos enteros
  * y centrado con Math.floor (un centrado por CSS caería en medio píxel). El canvas por
  * dentro mide eso por devicePixelRatio: la foto se ve con todos los píxeles reales.
  */
@@ -214,9 +238,9 @@ function ubicar() {
   const zona = $('cc-escenario');
   if (!zona || !lienzo) return;
   const aw = zona.clientWidth - 12, ah = zona.clientHeight - 12;
-  let ch = ah, cw = Math.floor((ch * 9) / 16);
-  if (cw > aw) { cw = aw; ch = Math.floor((cw * 16) / 9); }
-  cw = Math.max(cw, 27); ch = Math.max(ch, 48);
+  let ch = ah, cw = Math.floor((ch * W) / H);
+  if (cw > aw) { cw = aw; ch = Math.floor((cw * H) / W); }
+  cw = Math.max(cw, 27); ch = Math.max(ch, 27);
   const x = Math.floor((zona.clientWidth - cw) / 2), y = Math.floor((zona.clientHeight - ch) / 2);
   Object.assign(lienzo.style, { width: `${cw}px`, height: `${ch}px`, left: `${x}px`, top: `${y}px` });
   lienzo.width = Math.round(cw * devicePixelRatio);
@@ -361,6 +385,8 @@ const rango = (id, rotulo, min, max, valor, sufijo = '') => `
   </div>`;
 
 const giroVisible = r => Math.max(-45, Math.min(45, r));
+// El cuerpo del texto va de 32 a 192 píxeles con el lado corto en 1080: el deslizador, de 0 a 100.
+const tamVisible = c => Math.max(0, Math.min(100, Math.round((c.tam / U - 32) / 1.6)));
 
 /** Un desplegable de Pyrite con su rótulo al costado. Las opciones van por nombre. */
 const desplegable = (id, rotulo, lista, actual) => `
@@ -373,10 +399,17 @@ const interruptor = (id, rotulo, prendido, pista) =>
 
 function htmlPropiedades() {
   if (!sel) {
-    if (!escena.fondo) return `<h2 class="py-win__bar">Fondo</h2><div class="py-win__body"><p class="py-label cc-nota">Abrí una foto, soltala sobre el lienzo o pegala con Ctrl+V.</p></div>`;
+    const formato = `
+        ${desplegable('cc-formato', 'Formato', FORMATOS, escena.formato)}
+        <p class="py-label cc-nota" id="cc-formato-nota">${W}×${H}. ${FORMATOS[escena.formato].pista}</p>`;
+    if (!escena.fondo) return `<h2 class="py-win__bar">Fondo</h2><div class="py-win__body">${formato}<p class="py-label cc-nota">Abrí una foto, soltala sobre el lienzo o pegala con Ctrl+V.</p></div>`;
     return `
       <h2 class="py-win__bar">Fondo</h2>
       <div class="py-win__body">
+        ${formato}
+        <div class="py-seg cc-estilos" id="cc-ajuste">
+          ${Object.entries(AJUSTES_FONDO).map(([v, a]) => `<button class="py-btn py-sk" data-v="${v}" data-pista="${a.pista}" aria-pressed="${(escena.fondo.ajuste || 'llenar') === v}">${a.nombre}</button>`).join('')}
+        </div>
         ${rango('cc-zoom', 'Zoom', 100, 200, Math.round(escena.fondo.zoom * 100), '%')}
         <p class="py-label cc-nota">Arrastrá la foto para encuadrarla. La rueda también hace zoom.</p>
         <p class="py-label cc-nota">Original de ${escena.fondo.iw}×${escena.fondo.ih}</p>
@@ -392,7 +425,7 @@ function htmlPropiedades() {
         <div class="py-field py-sk" id="cc-texto-campo"><input id="cc-texto" maxlength="60" spellcheck="false" placeholder="${PISTA_TEXTO}" value="${esc(sel.texto)}"></div>
         ${desplegable('cc-fuente', 'Fuente', FUENTES, sel.fuente)}
         ${desplegable('cc-color', 'Color', COLORES, sel.color)}
-        ${rango('cc-tam', 'Tamaño', 0, 100, Math.round((sel.tam - 32) / 1.6))}
+        ${rango('cc-tam', 'Tamaño', 0, 100, tamVisible(sel))}
         ${rango('cc-contorno', 'Contorno', 0, 60, sel.contorno ?? 48)}
         <div class="cc-interruptores">
           ${interruptor('cc-negrita', 'Negrita', sel.negrita, 'Letra más gruesa')}
@@ -432,7 +465,7 @@ function sincronizarPanel() {
   };
   if (!sel) { if (escena.fondo) poner('cc-zoom', Math.round(escena.fondo.zoom * 100)); return; }
   poner('cc-giro', giroVisible(sel.rot));
-  if (sel.tipo === 'texto') poner('cc-tam', Math.round((sel.tam - 32) / 1.6));
+  if (sel.tipo === 'texto') poner('cc-tam', tamVisible(sel));
   else poner('cc-ancho', Math.round((sel.ancho / W) * 100));
 }
 
@@ -460,7 +493,19 @@ function cablearPanel() {
   conRango('cc-radio', v => { sel.radio = v; });
   conRango('cc-sombra', v => { sel.sombra = v; });
   conRango('cc-giro', v => { sel.rot = v; });
-  conRango('cc-tam', v => { sel.tam = Math.round(32 + v * 1.6); });
+  conRango('cc-tam', v => { sel.tam = (32 + v * 1.6) * U; });
+  $('cc-formato')?.addEventListener('cambio', e => {
+    escena.formato = llavePorNombre(FORMATOS, e.detail);
+    guardarAjuste({ formato: escena.formato });   // el próximo documento nace con este
+    anotar();
+    repintarTodo();
+  });
+  $('cc-ajuste')?.addEventListener('cambio', e => {
+    Object.assign(escena.fondo, { ajuste: e.detail, zoom: 1, dx: 0, dy: 0 });
+    anotar();
+    sincronizarPanel();
+    pedir();
+  });
 
   $('cc-estilo')?.addEventListener('cambio', e => {
     const est = ESTILOS[e.detail];
@@ -533,7 +578,7 @@ function moverCapa(paso) {
 
 function duplicar() {
   if (!sel) return;
-  const c = { ...sel, id: siguienteId++, x: sel.x + 40, y: sel.y + 40 };
+  const c = { ...sel, id: siguienteId++, x: Math.round(sel.x + 40 * U), y: Math.round(sel.y + 40 * U) };
   escena.capas.splice(escena.capas.indexOf(sel) + 1, 0, c);
   sel = c;
   anotar();
@@ -566,9 +611,11 @@ function pintarEstado() {
   const n = escena.capas.length;
   $('st-capas').textContent = n ? `${n} ${n === 1 ? 'capa' : 'capas'}` : 'Sin capas';
   $('st-foto').textContent = escena.fondo ? `Foto de ${escena.fondo.iw}×${escena.fondo.ih}` : 'Sin foto';
+  $('st-tamano').textContent = `${W}×${H}`;
 }
 
 function repintarTodo() {
+  ajustarDoc();
   if (Router.name === 'editor') Router.refresh();
   pintarEstado();
 }
@@ -577,15 +624,15 @@ function vistaEditor() {
   const nada = vacia();
   host.innerHTML = `
     <header class="py-viewhead">
-      <div><h1>Story</h1><p class="py-copy" id="st-ultimo"></p></div>
+      <div><h1>${FORMATOS[escena.formato].nombre}</h1><p class="py-copy" id="st-ultimo"></p></div>
       <div class="py-viewhead__actions">
         <button class="py-btn py-sk" id="cc-meme" data-pista="Sumar un meme desde un archivo">${Icons.html7('plus')}Meme</button>
         <button class="py-btn py-sk" id="cc-pegar" data-pista="Pegar la imagen copiada  (Ctrl+V)">${Icons.html7('pegar')}Pegar</button>
         <button class="py-btn py-sk" id="cc-nuevo-texto" data-pista="Texto de meme  (Ctrl+T)">${Icons.html7('texto')}Texto</button>
         <span class="cc-sep"></span>
-        <button class="py-btn py-sk" id="cc-copiar" data-pista="Copiar la story entera  (Ctrl+Shift+C)" ${nada ? 'disabled' : ''}>${Icons.html7('copiar')}Copiar</button>
+        <button class="py-btn py-sk" id="cc-copiar" data-pista="Copiar la imagen entera  (Ctrl+Shift+C)" ${nada ? 'disabled' : ''}>${Icons.html7('copiar')}Copiar</button>
         <button class="py-btn py-sk" id="cc-celu" data-pista="Guardarla y mandarla al celu por Umbral" ${nada ? 'disabled' : ''}>${Icons.html7('celu')}Al celu</button>
-        <button class="py-btn py-sk primary" id="cc-exportar" data-pista="JPG de 1080×1920 en Imágenes\\Calco  (Ctrl+S)" ${nada ? 'disabled' : ''}>${Icons.html7('bajar')}Exportar</button>
+        <button class="py-btn py-sk primary" id="cc-exportar" data-pista="Guardar el JPG en Imágenes\\Calco  (Ctrl+S)" ${nada ? 'disabled' : ''}>${Icons.html7('bajar')}Exportar</button>
       </div>
     </header>
     <div class="cc-editor">
@@ -830,6 +877,10 @@ async function arrancar() {
   cablearVentana();
 
   [estado.info, estado.ajustes, estado.escalas] = await Promise.all([puente.info(), puente.settings.get(), puente.win.escalas()]);
+  // El documento nace con el último formato que se eligió.
+  escena.formato = FORMATOS[estado.ajustes.formato] ? estado.ajustes.formato : 'story';
+  fijarTamano(...tamanoDe(escena.formato, null));
+  previo = foto();
 
   Router.define({
     editor: { view: vistaEditor, titulo: 'Editor' },
@@ -863,7 +914,7 @@ async function arrancar() {
 }
 
 // A mano en las devtools y en el humo.
-window.Calco = { escena, get sel() { return sel; }, recibir, exportar, renderFinal, ESTILOS, ESTILOS_TEXTO };
+window.Calco = { escena, get sel() { return sel; }, tamano: () => [W, H], recibir, exportar, renderFinal, ESTILOS, ESTILOS_TEXTO };
 
 arrancar().catch(err => {
   console.error('[arranque]', err);

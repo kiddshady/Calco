@@ -1,23 +1,57 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    CALCO — el lienzo
-   Una story de 1080×1920: una foto de fondo y encima capas (memes y textos).
+   Una imagen (una story de 1080×1920 de entrada, o el formato que se elija): una
+   foto de fondo y encima capas (memes y textos).
    Este archivo no sabe nada de la interfaz: arma la escena, la pinta a la escala
    que le pidan y responde qué hay bajo un punto. La vista previa y el JPG final
    salen de la MISMA función `pintar()`, así lo que se ve es lo que se exporta.
 
-   Todo se mide en píxeles del documento (los de la story). La vista previa pinta
-   con un factor k = ancho del canvas / 1080.
+   Todo se mide en píxeles del documento. La vista previa pinta con un factor
+   k = ancho del canvas / W.
 
    Ojo: esto es contenido, no interfaz. Las reglas de Pyrite (nada de difuso,
    nada de transparencia) son para la UI; la foto y la sombra suave de un meme
    flotante son justamente lo que se quiere.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-export const W = 1080;
-export const H = 1920;
+/* ── El tamaño del documento ─────────────────────────────────────────────────
+   Variable: W, H y compañía son `let` exportados, y los módulos que los importan
+   ven siempre el valor vivo (así funcionan los export de ES). Solo fijarTamano()
+   los cambia. U es la unidad de las medidas que no son proporcionales al ancho
+   (el cuerpo de un texto, la cascada de memes): 1 con el lado corto de 1080. */
+export let W = 1080;
+export let H = 1920;
 // Los márgenes donde se imanta: 6 % del ancho a los costados y 6 % del alto arriba y abajo.
-export const MX = Math.round(W * 0.06);
-export const MY = Math.round(H * 0.06);
+export let MX = Math.round(W * 0.06);
+export let MY = Math.round(H * 0.06);
+export let U = 1;
+
+export function fijarTamano(w, h) {
+  W = w; H = h;
+  MX = Math.round(W * 0.06);
+  MY = Math.round(H * 0.06);
+  U = Math.min(W, H) / 1080;
+}
+
+export const FORMATOS = {
+  story: { nombre: 'Story', w: 1080, h: 1920, pista: 'Instagram y WhatsApp' },
+  post: { nombre: 'Post', w: 1080, h: 1350, pista: 'El post vertical de Instagram' },
+  cuadrado: { nombre: 'Cuadrado', w: 1080, h: 1080, pista: 'Un post cuadrado' },
+  horizontal: { nombre: 'Horizontal', w: 1920, h: 1080, pista: 'Pantallas y videos' },
+  original: { nombre: 'Original', pista: 'El tamaño de la foto de fondo' },
+};
+export const ORDEN_FORMATOS = ['story', 'post', 'cuadrado', 'horizontal', 'original'];
+
+/** El tamaño que le toca al documento. «Original» sigue a la foto (con el lado largo hasta 4096). */
+export function tamanoDe(formato, fondo) {
+  if (formato === 'original') {
+    if (!fondo) return [FORMATOS.story.w, FORMATOS.story.h];
+    const s = Math.min(1, 4096 / Math.max(fondo.iw, fondo.ih));
+    return [Math.round(fondo.iw * s), Math.round(fondo.ih * s)];
+  }
+  const f = FORMATOS[formato] || FORMATOS.story;
+  return [f.w, f.h];
+}
 
 /* ── Estilos ─────────────────────────────────────────────────────────────────
    Cada uno trae sus valores de entrada para esquinas y sombra (0–60 y 0–100,
@@ -166,16 +200,43 @@ export function imantar(c, x, y, umbral) {
 }
 
 /* ── El fondo ────────────────────────────────────────────────────────────────
-   La foto siempre cubre la story entera ("cover"). zoom ≥ 1 la agranda; dx/dy la
-   corren, pero nunca tanto como para dejar ver un borde. */
+   Dos ajustes. «Llenar» cubre el documento entero y recorta lo que sobra. «Entera»
+   muestra la foto completa y el hueco se rellena con la misma foto, agrandada y
+   desenfocada (como Instagram con una foto cuadrada en una story). zoom ≥ 1 la
+   agranda; dx/dy la corren: si es más grande que el documento, nunca tanto como
+   para dejar ver un borde; si es más chica, nunca tanto como para salirse. */
+
+export const AJUSTES_FONDO = {
+  llenar: { nombre: 'Llenar', pista: 'Cubre todo y recorta lo que sobra' },
+  entera: { nombre: 'Entera', pista: 'La foto completa, con el resto desenfocado' },
+};
 
 export function rectFondo(f) {
-  const s = Math.max(W / f.iw, H / f.ih) * f.zoom;
+  const base = f.ajuste === 'entera' ? Math.min(W / f.iw, H / f.ih) : Math.max(W / f.iw, H / f.ih);
+  const s = base * f.zoom;
   const dw = f.iw * s, dh = f.ih * s;
-  const mx = (dw - W) / 2, my = (dh - H) / 2;
+  const mx = Math.abs(dw - W) / 2, my = Math.abs(dh - H) / 2;
   f.dx = Math.max(-mx, Math.min(mx, f.dx));
   f.dy = Math.max(-my, Math.min(my, f.dy));
   return { x: (W - dw) / 2 + f.dx, y: (H - dh) / 2 + f.dy, w: dw, h: dh };
+}
+
+/* El relleno desenfocado de «Entera». Se arma una vez por foto y por tamaño, a un
+   cuarto de resolución (desenfocado no pierde nada y es 16 veces más liviano), y
+   pintar() lo estira. La foto va un 15 % más grande que el documento: el desenfoque
+   tira del borde hacia adentro y así lo que entra es foto, no un marco oscuro. */
+let difusoCache = null;
+function difuso(f) {
+  const clave = `${W}x${H}`;
+  if (difusoCache?.bmp === f.bmp && difusoCache.clave === clave) return difusoCache.lienzo;
+  const q = 4, w = Math.max(1, Math.round(W / q)), h = Math.max(1, Math.round(H / q));
+  const lienzo = new OffscreenCanvas(w, h);
+  const c = lienzo.getContext('2d');
+  const s = Math.max(w / f.iw, h / f.ih) * 1.15;
+  c.filter = `blur(${Math.round(Math.min(w, h) * 0.045)}px) brightness(0.8)`;
+  c.drawImage(f.bmp, (w - f.iw * s) / 2, (h - f.ih * s) / 2, f.iw * s, f.ih * s);
+  difusoCache = { bmp: f.bmp, clave, lienzo };
+  return lienzo;
 }
 
 /* ── Formas ──────────────────────────────────────────────────────────────── */
@@ -340,6 +401,7 @@ export function pintar(ctx, k, escena, ui = null) {
     const r = rectFondo(f);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
+    if (r.x > 0.5 || r.y > 0.5 || r.x + r.w < W - 0.5 || r.y + r.h < H - 0.5) ctx.drawImage(difuso(f), 0, 0, W, H);
     ctx.drawImage(f.bmp, r.x, r.y, r.w, r.h);
   }
   for (const c of escena.capas) (c.tipo === 'texto' ? pintarTexto(ctx, c, ui) : pintarMeme(ctx, k, c));

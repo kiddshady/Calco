@@ -262,6 +262,55 @@ async function correr() {
   ok('la cabecera muestra la última', /calco_\d{8}_\d{6}\.jpg/.test(await js(`return document.getElementById('st-ultimo').textContent`)));
   ok('mandar un archivo ajeno se rechaza', await js(`try { await window.pyrite.calco.umbral('C:\\\\Windows\\\\notepad.exe'); return false; } catch { return true; }`));
 
+  console.log('\n5b. Formatos y foto entera');
+  const formato = async (nombre) => {
+    if (!await js(`return !!document.getElementById('cc-formato')`)) {
+      await js(`document.querySelector('#cc-lista .py-list__row[data-id="fondo"]').click()`);
+      await dormir(450);
+    }
+    await js(`document.querySelector('#cc-formato .py-btn').click()`);
+    await dormir(250);
+    await js(`[...document.querySelectorAll('#cc-formato .py-menu__it')].find(i => i.textContent === '${nombre}').click()`);
+    await dormir(500);
+  };
+  const relativa = () => js(`const [w, h] = Calco.tamano(), c = Calco.escena.capas[0]; return [c.x / w, c.y / h]`);
+  await js(`document.querySelector('#cc-lista .py-list__row[data-id="fondo"]').click()`);
+  await dormir(450);
+  ok('con el fondo elegido, el panel ofrece el formato', await js(`return !!document.getElementById('cc-formato') && !!document.getElementById('cc-ajuste')`));
+  const r0 = await relativa();
+  const story = await js(`return { ...Calco.escena.capas[0] }`);
+  await formato('Cuadrado');
+  ok('Cuadrado pasa el documento a 1080×1080', String(await js(`return Calco.tamano()`)) === '1080,1080');
+  const r1 = await relativa();
+  ok('el meme queda en el mismo lugar, en proporción', Math.abs(r1[0] - r0[0]) < 0.002 && Math.abs(r1[1] - r0[1]) < 0.002, JSON.stringify([r0, r1]));
+  ok('el lienzo en pantalla es cuadrado y la cabecera lo dice', await js(`const l = document.getElementById('cc-lienzo'); return l.width === l.height && document.querySelector('.py-viewhead h1').textContent === 'Cuadrado' && document.getElementById('st-tamano').textContent === '1080×1080'`));
+  const gf = await fueraDeGrilla(CAPTURAS && 'formato-cuadrado');
+  ok('con otro formato, sigue en la grilla', gf.malos === 0, `${gf.malos} bloques, el primero en ${gf.primero}`);
+  await js(`document.querySelector('#cc-ajuste [data-v="entera"]').click()`);
+  await dormir(300);
+  // La foto de prueba es de 3:4: entera en un cuadrado deja una franja a cada costado.
+  const franja = await js(`const u8 = await Calco.renderFinal('image/png'); const b = await createImageBitmap(new Blob([u8]));
+    const c = new OffscreenCanvas(b.width, b.height).getContext('2d', { willReadFrequently: true }); c.drawImage(b, 0, 0);
+    const borde = c.getImageData(20, 540, 1, 1).data, foto = c.getImageData(540, 1060, 1, 1).data;
+    return { borde: [...borde].slice(0, 3), foto: [...foto].slice(0, 3) };`);
+  ok('Entera rellena el costado con la foto desenfocada, no con negro', franja.borde.reduce((a, b) => a + b, 0) > 60, JSON.stringify(franja));
+  if (CAPTURAS) {
+    const b64 = await js(`const u8 = await Calco.renderFinal('image/png');
+      let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s);`);
+    fs.writeFileSync(path.join(CAPTURAS, 'final-entera.png'), Buffer.from(b64, 'base64'));
+  }
+  await tecla('Z', ['control']);
+  await dormir(300);
+  ok('Ctrl+Z vuelve a Llenar', await js(`return Calco.escena.fondo.ajuste`) === 'llenar');
+  await tecla('Z', ['control']);
+  await dormir(500);
+  ok('y otro Ctrl+Z vuelve a la story, con el meme exacto donde estaba', await js(`const c = Calco.escena.capas[0]; return String(Calco.tamano()) === '1080,1920' && c.x === ${story.x} && c.y === ${story.y} && c.ancho === ${story.ancho}`));
+  await formato('Original');
+  ok('Original toma el tamaño de la foto', String(await js(`return Calco.tamano()`)) === '1500,2000');
+  ok('y queda guardado para el próximo documento', JSON.parse(fs.readFileSync(path.join(DIR, 'settings.json'), 'utf8')).formato === 'original');
+  await formato('Story');
+  ok('Story lo devuelve a 1080×1920', String(await js(`return Calco.tamano()`)) === '1080,1920');
+
   console.log('\n6. Ajustes y vuelta');
   await ir('ajustes');
   await js(`document.querySelector('#aj-estilo [data-v="pegado"]').click()`);

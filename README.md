@@ -1,8 +1,8 @@
 # Calco
 
-Editor de stories con memes encima: una foto de fondo, memes y textos, y un JPG de
-1080×1920 listo para Instagram. Hecha sobre Pyrite, una plantilla de Electron en pixel art
-de 16 bits: la interfaz es pixel art, la story es una foto normal.
+Editor de stories con memes encima: una foto de fondo, memes y textos, y un JPG listo para
+subir (una story de 1080×1920 de entrada, u otro formato). Hecha sobre Pyrite, una plantilla
+de Electron en pixel art de 16 bits: la interfaz es pixel art, la imagen es una foto normal.
 
 ## Instalar
 
@@ -15,6 +15,12 @@ cuatro horas, las baja y entran al salir de Calco o al tocar «Reiniciar» en la
 - **La foto:** «Abrir foto», soltarla sobre el lienzo o Ctrl+V. Con el lienzo vacío, la primera
   imagen que entra es el fondo; las siguientes son memes. Arrastrar la foto la encuadra, la rueda
   le hace zoom.
+- **El formato** (en el panel del fondo): Story 1080×1920, Post 1080×1350, Cuadrado 1080×1080,
+  Horizontal 1920×1080 u Original (el tamaño de la foto, hasta 4096 de lado). Al cambiarlo, los
+  memes y textos se quedan donde estaban, en proporción. El documento nuevo arranca con el último
+  que se eligió.
+- **Llenar o Entera:** Llenar cubre todo y recorta lo que sobra; Entera muestra la foto completa y
+  rellena el resto con la misma foto desenfocada, como Instagram con una foto cuadrada.
 - **Los memes:** soltarlos, pegarlos o «Meme». Ctrl+V toma lo que haya copiado: una captura de
   ShareX o de Win+Shift+S, una imagen del navegador, o archivos de imagen copiados en el Explorador.
   Entran arriba a la derecha, pegados a los márgenes. Se arrastran, la manija de la esquina los
