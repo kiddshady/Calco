@@ -11,7 +11,7 @@ import { esc, Icons, relevar, avisar, iniciar, salir, paleta, paletaActual,
   movimiento, movimientoActual, reescalar, color } from './pyrite.js';
 import Router from './router.js';
 import { iniciarActualizaciones, vistaUpdate, accionUpdate, onUpdate } from './actualizar.js';
-import { W, H, MX, MY, ESTILOS, ORDEN_ESTILOS, ESTILOS_TEXTO, ORDEN_TEXTO, FUENTES, COLORES,
+import { PISTA_TEXTO, W, H, MX, MY, ESTILOS, ORDEN_ESTILOS, ESTILOS_TEXTO, ORDEN_TEXTO, FUENTES, COLORES,
   caja, capaEn, contiene, imantar, manijas, pintar } from './lienzo.js';
 
 const puente = window.pyrite;
@@ -97,7 +97,7 @@ function nuevoMeme(bmp) {
 
 function nuevoTexto() {
   const est = ESTILOS_TEXTO[estado.ajustes?.estiloTexto] ? estado.ajustes.estiloTexto : 'meme';
-  const c = { id: siguienteId++, tipo: 'texto', texto: 'Pa cuando', tam: 96, rot: 0, x: W / 2, y: Math.round(H * 0.78),
+  const c = { id: siguienteId++, tipo: 'texto', texto: '', tam: 96, rot: 0, x: W / 2, y: Math.round(H * 0.78),
     estiloTexto: est, ...sinNombre(ESTILOS_TEXTO[est]) };
   escena.capas.push(c);
   sel = c;
@@ -328,7 +328,7 @@ function alRueda(e) {
 
 /* ── Panel de capas ──────────────────────────────────────────────────────── */
 
-const nombreCapa = c => (c.tipo === 'texto' ? `Texto ${c.texto ? `«${c.texto}»` : ''}` : `Meme ${escena.capas.filter(x => x.tipo === 'meme').indexOf(c) + 1}`);
+const nombreCapa = c => (c.tipo === 'texto' ? (c.texto.trim() ? `Texto «${c.texto}»` : 'Texto vacío') : `Meme ${escena.capas.filter(x => x.tipo === 'meme').indexOf(c) + 1}`);
 
 function htmlCapas() {
   const filas = [...escena.capas].reverse().map(c => `
@@ -389,7 +389,7 @@ function htmlPropiedades() {
         <div class="py-seg cc-estilos" id="cc-estilo-texto">
           ${ORDEN_TEXTO.map(e => `<button class="py-btn py-sk" data-v="${e}" aria-pressed="${sel.estiloTexto === e}">${ESTILOS_TEXTO[e].nombre}</button>`).join('')}
         </div>
-        <div class="py-field py-sk" id="cc-texto-campo"><input id="cc-texto" maxlength="60" spellcheck="false" value="${esc(sel.texto)}"></div>
+        <div class="py-field py-sk" id="cc-texto-campo"><input id="cc-texto" maxlength="60" spellcheck="false" placeholder="${PISTA_TEXTO}" value="${esc(sel.texto)}"></div>
         ${desplegable('cc-fuente', 'Fuente', FUENTES, sel.fuente)}
         ${desplegable('cc-color', 'Color', COLORES, sel.color)}
         ${rango('cc-tam', 'Tamaño', 0, 100, Math.round((sel.tam - 32) / 1.6))}

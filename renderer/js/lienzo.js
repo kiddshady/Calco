@@ -72,10 +72,15 @@ export const fuenteTexto = c =>
 const trazo = c => (c.tam * (c.contorno ?? 48)) / 300;
 const colorDe = c => COLORES[c.color] || COLORES.blanco;
 
+/* Un texto recién creado está vacío: en el editor muestra esta pista, a media tinta, y
+   en el JPG no sale nada. La caja se mide con la pista para que se pueda agarrar. */
+export const PISTA_TEXTO = 'Escribí acá';
+const escrito = (c) => (c.texto || '').trim().length > 0;
+
 /** Las medidas del texto: el ancho y dónde va la línea de base para quedar centrado en su caja. */
 function medirTexto(c) {
   medidor.font = fuenteTexto(c);
-  const m = medidor.measureText(c.texto || ' ');
+  const m = medidor.measureText(escrito(c) ? c.texto : PISTA_TEXTO);
   // La altura sale de la fuente y no de las letras escritas: así la caja no salta al tipear una "g".
   const asc = m.fontBoundingBoxAscent * 0.78, desc = m.fontBoundingBoxDescent * 0.5;
   return { w: Math.max(c.tam * 0.4, m.width), alto: asc + desc, base: (asc - desc) / 2 };
@@ -278,8 +283,12 @@ function pintarMeme(ctx, k, c) {
   ctx.restore();
 }
 
-function pintarTexto(ctx, c) {
+function pintarTexto(ctx, c, ui) {
+  const vacio = !escrito(c);
+  if (vacio && !ui) return;
+  const texto = vacio ? PISTA_TEXTO : c.texto;
   ctx.save();
+  if (vacio) ctx.globalAlpha = 0.5;
   ctx.translate(c.x, c.y);
   ctx.rotate(rad(c.rot));
   const col = colorDe(c), t = medirTexto(c), lw = trazo(c);
@@ -307,11 +316,11 @@ function pintarTexto(ctx, c) {
   if (lw > 0) {
     ctx.lineWidth = lw;
     ctx.strokeStyle = c.caja ? col.relleno : col.borde;
-    ctx.strokeText(c.texto, 0, t.base);
+    ctx.strokeText(texto, 0, t.base);
     ctx.shadowColor = 'transparent';   // la sombra ya la dio el contorno: dos veces la oscurece
   }
   ctx.fillStyle = col.relleno;
-  ctx.fillText(c.texto, 0, t.base);
+  ctx.fillText(texto, 0, t.base);
   ctx.restore();
 }
 
@@ -333,7 +342,7 @@ export function pintar(ctx, k, escena, ui = null) {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(f.bmp, r.x, r.y, r.w, r.h);
   }
-  for (const c of escena.capas) (c.tipo === 'texto' ? pintarTexto(ctx, c) : pintarMeme(ctx, k, c));
+  for (const c of escena.capas) (c.tipo === 'texto' ? pintarTexto(ctx, c, ui) : pintarMeme(ctx, k, c));
 
   if (ui) pintarUI(ctx, k, escena, ui);
   ctx.setTransform(1, 0, 0, 1, 0, 0);

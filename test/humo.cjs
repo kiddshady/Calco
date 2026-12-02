@@ -211,6 +211,11 @@ async function correr() {
   await js(`document.getElementById('cc-nuevo-texto').click()`);
   await dormir(450);
   ok('Texto suma una capa con el campo enfocado', await js(`return Calco.escena.capas.length === 2 && Calco.sel?.tipo === 'texto' && document.activeElement?.id === 'cc-texto'`));
+  if (CAPTURAS) await fueraDeGrilla('texto-nuevo');
+  ok('el texto nuevo arranca vacío, con la pista en el campo', await js(`return Calco.sel.texto === '' && document.getElementById('cc-texto').placeholder === 'Escribí acá'`));
+  ok('vacío no sale en el JPG', await js(`const igual = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+    const con = await Calco.renderFinal('image/png'); const capa = Calco.escena.capas.pop();
+    const sin = await Calco.renderFinal('image/png'); Calco.escena.capas.push(capa); return igual(con, sin);`));
   await js(`const t = document.getElementById('cc-texto'); t.value = 'yo papá Dios'; t.dispatchEvent(new Event('input')); t.blur();`);
   await dormir(200);
   ok('el texto se escribe en la capa', await js(`return Calco.sel.texto`) === 'yo papá Dios');

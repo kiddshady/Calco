@@ -1,7 +1,7 @@
 {
   "name": "calco",
   "productName": "Calco",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Stories para Instagram con memes encima: foto de fondo, memes y textos, y un JPG de 1080×1920 listo para subir.",
   "main": "main.cjs",
   "author": "Kidd Shady · Umbrovex Systems <umbrovex@proton.me>",
