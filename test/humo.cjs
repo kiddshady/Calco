@@ -29,6 +29,10 @@ fs.writeFileSync(path.join(DIR, 'settings.json'), JSON.stringify({ avisoBandeja:
 const CAPTURAS = process.argv.includes('--capturas') ? path.join(__dirname, '..', '.capturas') : null;
 if (CAPTURAS) fs.mkdirSync(CAPTURAS, { recursive: true });
 const PORTAPAPELES = process.argv.includes('--portapapeles');
+// El modelo de quitar fondo, si ya está bajado en el repo: así el humo lo prueba de verdad sin bajar 115 MB.
+const MODELOS = path.join(__dirname, '..', 'data', 'modelos');
+const HAY_MODELO = fs.existsSync(path.join(MODELOS, 'birefnet-lite-fp16.onnx'));
+if (HAY_MODELO) process.env.CALCO_MODELOS = MODELOS;
 
 // Si la ventana se cierra antes de tiempo, Electron termina solo y con código 0:
 // el test quedaría incompleto y "pasando". Nace en 1 y solo el resumen lo baja.
@@ -310,6 +314,62 @@ async function correr() {
   ok('y queda guardado para el próximo documento', JSON.parse(fs.readFileSync(path.join(DIR, 'settings.json'), 'utf8')).formato === 'original');
   await formato('Story');
   ok('Story lo devuelve a 1080×1920', String(await js(`return Calco.tamano()`)) === '1080,1920');
+
+  console.log('\n5c. Quitar fondo');
+  // Un sticker de prueba: un círculo rojo con un cuadrado azul adentro, sobre blanco liso.
+  await js(`const o = new OffscreenCanvas(600, 600), g = o.getContext('2d');
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 600, 600);
+    g.fillStyle = '#d0302a'; g.beginPath(); g.arc(300, 300, 180, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#2a50d0'; g.fillRect(250, 250, 100, 100);
+    await Calco.recibir(await o.convertToBlob());`);
+  await dormir(450);
+  const sticker = await js(`const c = Calco.sel; return { iw: c.iw, x: c.x, y: c.y, ancho: c.ancho }`);
+  ok('el panel del meme ofrece Quitar fondo y Varita', await js(`return !!document.getElementById('cc-quitar-fondo') && !!document.getElementById('cc-varita')`));
+  const gq = await fueraDeGrilla(CAPTURAS && 'recorte-panel');
+  ok('con los botones nuevos, sigue en la grilla', gq.malos === 0, `${gq.malos} bloques, el primero en ${gq.primero}`);
+  await js(`document.getElementById('cc-varita').click()`);
+  await dormir(400);
+  ok('la varita se prende y ofrece la tolerancia', await js(`return Calco.varita && !!document.getElementById('cc-tolerancia')`));
+  // Clic en el blanco, cerca de la esquina de arriba a la izquierda del meme.
+  await js(`const c = Calco.sel, h = c.ancho * c.ih / c.iw; await Calco.clicVarita(c.x - c.ancho / 2 + 6, c.y - h / 2 + 6, false);`);
+  await dormir(300);
+  const conVarita = await js(`const c = Calco.sel; return { iw: c.iw, ih: c.ih, recortado: c.recortado }`);
+  ok('la varita borra el blanco y el meme queda del tamaño del círculo', conVarita.recortado && conVarita.iw >= 355 && conVarita.iw <= 370, JSON.stringify(conVarita));
+  await tecla('Z', ['control']);
+  await dormir(300);
+  ok('Ctrl+Z devuelve el blanco', await js(`return Calco.sel?.iw ?? Calco.escena.capas.at(-1).iw`) === 600);
+  await tecla('Escape');
+  await dormir(300);
+  ok('Esc suelta la varita', !(await js(`return Calco.varita`)));
+  await js(`const c = Calco.escena.capas.at(-1); if (Calco.sel !== c) document.querySelector('#cc-lista .py-list__row[data-id="' + c.id + '"]').click();`);
+  await dormir(400);
+  if (HAY_MODELO) {
+    const t0 = Date.now();
+    await js(`await Calco.quitarFondo()`);
+    const ms = Date.now() - t0;
+    const ia = await js(`const c = Calco.sel; const o = new OffscreenCanvas(c.iw, c.ih), g = o.getContext('2d', { willReadFrequently: true }); g.drawImage(c.bmp, 0, 0);
+      const a = (x, y) => g.getImageData(x, y, 1, 1).data[3];
+      return { iw: c.iw, ih: c.ih, recortado: c.recortado, esquina: a(3, 3), centro: a(c.iw >> 1, c.ih >> 1), x: c.x, y: c.y };`);
+    ok(`la IA deja solo el círculo (${(ms / 1000).toFixed(1)} s)`, ia.recortado && ia.iw <= 400 && ia.esquina < 30 && ia.centro > 225, JSON.stringify(ia));
+    ok('y el círculo no se movió de lugar', Math.abs(ia.x - sticker.x) < 3 && Math.abs(ia.y - sticker.y) < 3, JSON.stringify([ia.x, ia.y, sticker.x, sticker.y]));
+    if (CAPTURAS) {
+      for (const est of ['flotante', 'pegado', 'pixel']) {
+        const b64 = await js(`const c = Calco.sel, antes = { ...c }, e = Calco.ESTILOS['${est}'];
+          Object.assign(c, { estilo: '${est}', radio: e.radio, sombra: e.sombra });
+          const u8 = await Calco.renderFinal('image/png'); Object.assign(c, antes);
+          let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s);`);
+        fs.writeFileSync(path.join(CAPTURAS, `recorte-${est}.png`), Buffer.from(b64, 'base64'));
+      }
+    }
+    await js(`document.getElementById('cc-restaurar').click()`);
+    await dormir(400);
+    ok('Volver al original lo deja exacto como entró', await js(`const c = Calco.sel; return c.iw === 600 && !c.recortado && Math.abs(c.x - ${sticker.x}) < 0.01 && Math.abs(c.y - ${sticker.y}) < 0.01 && Math.abs(c.ancho - ${sticker.ancho}) < 0.01`));
+  } else {
+    console.log('  (sin el modelo en data/modelos: la IA no se prueba)');
+  }
+  await js(`const c = Calco.escena.capas.at(-1); Calco.escena.capas.pop();`);
+  await tecla('Escape');
+  await dormir(300);
 
   console.log('\n6. Ajustes y vuelta');
   await ir('ajustes');

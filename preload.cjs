@@ -62,6 +62,14 @@ contextBridge.exposeInMainWorld('pyrite', {
     portapapeles: () => call('calco:portapapeles'),
   },
 
+  /** Quitar el fondo con IA: el modelo se baja una vez; recortar recibe RGBA de 1024×1024. */
+  recorte: {
+    estado: () => call('recorte:estado'),
+    bajar: () => call('recorte:bajar'),
+    correr: (rgba) => call('recorte:correr', rgba),
+    onAvance: (cb) => escuchar('recorte:avance', cb),
+  },
+
   /** Actualizaciones: el estado entero llega en cada cambio (src/actualizador.cjs). */
   update: {
     estado: () => call('update:estado'),

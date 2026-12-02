@@ -1,7 +1,7 @@
 {
   "name": "calco",
   "productName": "Calco",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Stories para Instagram con memes encima: foto de fondo, memes y textos, y un JPG de 1080×1920 listo para subir.",
   "main": "main.cjs",
   "author": "Kidd Shady · Umbrovex Systems <umbrovex@proton.me>",
@@ -22,7 +22,8 @@
     "release": "electron-builder --win --publish always"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "onnxruntime-node": "^1.31.1"
   },
   "devDependencies": {
     "electron": "44.10.1",
@@ -53,7 +54,10 @@
       "!data/**",
       "!test/**",
       "!tools/**",
-      "!.capturas/**"
+      "!.capturas/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/darwin/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/linux/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**"
     ],
     "win": {
       "target": [
@@ -65,6 +69,9 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "artifactName": "${productName}-Setup-${version}.${ext}"
-    }
+    },
+    "asarUnpack": [
+      "node_modules/onnxruntime-node/**"
+    ]
   }
 }

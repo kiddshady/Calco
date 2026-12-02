@@ -273,6 +273,11 @@ function pixelado(c) {
   const g = lienzo.getContext('2d');
   g.imageSmoothingQuality = 'high';
   g.drawImage(c.bmp, 0, 0, cols, filas);
+  if (c.recortado) {
+    const d = g.getImageData(0, 0, cols, filas);
+    for (let i = 3; i < d.data.length; i += 4) d.data[i] = d.data[i] < 128 ? 0 : 255;
+    g.putImageData(d, 0, 0);
+  }
   pixelados.set(c.bmp, { cols, filas, lienzo });
   return lienzo;
 }
@@ -280,20 +285,9 @@ function pixelado(c) {
 /* ── Pintar ──────────────────────────────────────────────────────────────── */
 
 function sombra(ctx, k, c, forma) {
-  const s = c.sombra / 100;
-  if (s <= 0) return;
-  const { bw, bh } = caja(c);
-  const lado = Math.min(bw, bh);
-  let blur, dx, dy, alfa;
-  if (c.estilo === 'pixel') {
-    const b = bloqueDe(c);
-    dx = dy = Math.max(1, Math.round((s * lado * 0.07) / b)) * b;
-    blur = 0; alfa = 0.3 + s * 0.6;
-  } else if (c.estilo === 'pegado') {
-    dx = s * lado * 0.02; dy = s * lado * 0.045; blur = s * lado * 0.015; alfa = 0.2 + s * 0.55;
-  } else {
-    dx = 0; dy = s * lado * 0.05; blur = s * lado * 0.09; alfa = 0.15 + s * 0.6;
-  }
+  const p = paramsSombra(c);
+  if (!p) return;
+  const { blur, dx, dy, alfa } = p;
   // La luz viene de arriba: el corrimiento es de la pantalla, no gira con la capa.
   ctx.save();
   ctx.translate(c.x + dx, c.y + dy);
@@ -306,8 +300,85 @@ function sombra(ctx, k, c, forma) {
   ctx.restore();
 }
 
+/** Cuánto se corre, se desenfoca y se oscurece la sombra de un meme. null = sin sombra. */
+function paramsSombra(c) {
+  const s = c.sombra / 100;
+  if (s <= 0) return null;
+  const { bw, bh } = caja(c);
+  const lado = Math.min(bw, bh);
+  let blur, dx, dy, alfa;
+  if (c.estilo === 'pixel') {
+    const b = bloqueDe(c);
+    dx = dy = Math.max(1, Math.round((s * lado * 0.07) / b)) * b;
+    blur = 0; alfa = 0.3 + s * 0.6;
+  } else if (c.estilo === 'pegado') {
+    dx = s * lado * 0.02; dy = s * lado * 0.045; blur = s * lado * 0.015; alfa = 0.2 + s * 0.55;
+  } else {
+    dx = 0; dy = s * lado * 0.05; blur = s * lado * 0.09; alfa = 0.15 + s * 0.6;
+  }
+  return { blur, dx, dy, alfa };
+}
+
+/* ── Memes recortados ────────────────────────────────────────────────────────
+   Sin fondo, el rectángulo deja de existir: la sombra y el borde blanco de
+   «Pegado» siguen la silueta. El borde se arma dibujando la imagen corrida en
+   dos anillos alrededor de su lugar y pintando todo eso de blanco: una
+   dilatación barata, hecha una vez por imagen y por grosor. Polaroid sigue
+   siendo un marco: el recorte queda sobre el papel. */
+const contornos = new WeakMap();
+function contorno(fuente, p) {
+  const hecho = contornos.get(fuente);
+  if (hecho && hecho.p === p) return hecho.lienzo;
+  const w = fuente.width + 2 * p, h = fuente.height + 2 * p;
+  const lienzo = new OffscreenCanvas(w, h);
+  const g = lienzo.getContext('2d');
+  const pasos = 32;
+  for (const r of [p, p * 0.5]) {
+    for (let i = 0; i < pasos; i++) {
+      const a = (i / pasos) * Math.PI * 2;
+      g.drawImage(fuente, p + Math.cos(a) * r, p + Math.sin(a) * r);
+    }
+  }
+  g.drawImage(fuente, p, p);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = PAPEL;
+  g.fillRect(0, 0, w, h);
+  contornos.set(fuente, { p, lienzo });
+  return lienzo;
+}
+
+function pintarRecortado(ctx, k, c, m) {
+  const pixel = c.estilo === 'pixel', pegado = c.estilo === 'pegado';
+  const fuente = pixel ? pixelado(c) : c.bmp;
+  const borde = pegado ? (m.bw - m.cw) / 2 : 0;
+  const p = pegado ? Math.max(1, Math.round(borde * (fuente.width / m.cw))) : 0;
+  const forma = pegado ? contorno(fuente, p) : fuente;
+  const fx = m.cx - borde, fy = m.cy - borde, fw = m.cw + 2 * borde, fh = m.ch + 2 * borde;
+
+  const s = paramsSombra(c);
+  if (s) {
+    ctx.save();
+    ctx.translate(c.x + s.dx, c.y + s.dy);
+    ctx.rotate(rad(c.rot));
+    ctx.filter = `${s.blur > 0 ? `blur(${(s.blur * k).toFixed(2)}px) ` : ''}brightness(0)`;
+    ctx.globalAlpha = s.alfa;
+    ctx.imageSmoothingEnabled = !pixel;
+    ctx.drawImage(forma, fx, fy, fw, fh);
+    ctx.restore();
+  }
+  ctx.save();
+  ctx.translate(c.x, c.y);
+  ctx.rotate(rad(c.rot));
+  ctx.imageSmoothingEnabled = !pixel;
+  ctx.imageSmoothingQuality = 'high';
+  if (pegado) ctx.drawImage(forma, fx, fy, fw, fh);
+  ctx.drawImage(fuente, m.cx, m.cy, m.cw, m.ch);
+  ctx.restore();
+}
+
 function pintarMeme(ctx, k, c) {
   const m = caja(c);
+  if (c.recortado && c.estilo !== 'polaroid') { pintarRecortado(ctx, k, c, m); return; }
   const lado = Math.min(m.bw, m.bh);
   const r = (c.radio / 400) * lado;
   const pixel = c.estilo === 'pixel';

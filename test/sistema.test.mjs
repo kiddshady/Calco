@@ -68,7 +68,7 @@ for (const hoja of HOJAS) {
 }
 // Cero emojis y cero glifos usados como íconos: todo símbolo es una grilla.
 const GLIFOS = /[←-⇿⌀-⏿■-➿⬀-⯿]|[\u{1f000}-\u{1faff}]/u;
-for (const archivo of ['index.html', 'js/app.js', 'js/lienzo.js', 'js/actualizar.js', 'js/pyrite.js', 'js/router.js']) {
+for (const archivo of ['index.html', 'js/app.js', 'js/lienzo.js', 'js/actualizar.js', 'js/recorte.js', 'js/pyrite.js', 'js/router.js']) {
   const sinComentarios = leerTexto('renderer', ...archivo.split('/')).replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|\/\/.*$/gm, '');
   const hallado = sinComentarios.match(GLIFOS);
   ok(`${archivo}: sin emojis ni glifos de ícono`, !hallado, hallado ? `«${hallado[0]}»` : '');

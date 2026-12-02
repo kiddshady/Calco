@@ -8,12 +8,13 @@
    lienzo se vuelve a dibujar desde la escena. El dibujo es de lienzo.js.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { esc, Icons, relevar, avisar, iniciar, salir, paleta, paletaActual,
+import { esc, Icons, relevar, avisar, confirmar, iniciar, salir, paleta, paletaActual,
   movimiento, movimientoActual, reescalar, color } from './pyrite.js';
 import Router from './router.js';
 import { iniciarActualizaciones, vistaUpdate, accionUpdate, onUpdate } from './actualizar.js';
+import * as Recorte from './recorte.js';
 import { PISTA_TEXTO, W, H, MX, MY, U, FORMATOS, ORDEN_FORMATOS, AJUSTES_FONDO, tamanoDe, fijarTamano, ESTILOS, ORDEN_ESTILOS, ESTILOS_TEXTO, ORDEN_TEXTO, FUENTES, COLORES,
-  caja, capaEn, contiene, imantar, manijas, pintar } from './lienzo.js';
+  caja, capaEn, contiene, local, imantar, manijas, pintar } from './lienzo.js';
 
 const puente = window.pyrite;
 const $ = id => document.getElementById(id);
@@ -43,6 +44,8 @@ Icons.add7('pegar', ['..###..', '##...##', '#.###.#', '#.....#', '#.###.#', '#..
 Icons.add7('celu', ['.#####.', '.#...#.', '.#...#.', '.#...#.', '.#...#.', '.##.##.', '.#####.']);
 Icons.add7('copiar', ['####...', '#..#...', '#.#####', '###...#', '..#...#', '..#...#', '..#####']);
 Icons.add7('bajar', ['...#...', '...#...', '.#.#.#.', '..###..', '#..#..#', '#.....#', '#######']);
+Icons.add7('tijera', ['#.....#', '.#...#.', '..#.#..', '...#...', '..#.#..', '##...##', '##...##']);
+Icons.add7('varita', ['....#..', '...###.', '....#..', '...#...', '..#....', '.#.....', '#......']);
 Icons.add7('duplicar', ['.......', '####...', '#..####', '#..#..#', '####..#', '...#..#', '...####']);
 
 /* ── Historial: deshacer y rehacer ───────────────────────────────────────── */
@@ -281,6 +284,10 @@ let gesto = null;
 function alApretar(e) {
   if (e.button !== 0) return;
   const [px, py] = aDoc(e);
+  if (varitaOn) {
+    if (sel?.tipo === 'meme' && contiene(sel, px, py)) { clicVarita(px, py, e.shiftKey); return; }
+    apagarVarita();   // un clic afuera del meme vuelve a lo de siempre
+  }
   const que = queHay(px, py);
   const antes = sel;
   if (que.tipo === 'mover' || que.tipo === 'fondo') sel = que.capa;
@@ -442,7 +449,14 @@ function htmlPropiedades() {
         ${ORDEN_ESTILOS.map(e => `<button class="py-btn py-sk" data-v="${e}" data-pista="${ESTILOS[e].pista}" aria-pressed="${sel.estilo === e}">${ESTILOS[e].nombre}</button>`).join('')}
       </div>
       ${rango('cc-ancho', 'Tamaño', 10, 100, Math.round((sel.ancho / W) * 100), '%')}
-      ${rango('cc-radio', 'Esquinas', 0, 60, sel.radio)}
+      <div class="cc-interruptores">
+        <button class="py-btn py-sk" id="cc-quitar-fondo" data-pista="Una IA en tu PC deja solo lo importante" ${recortando ? 'disabled' : ''}>${Icons.html7('tijera')}${esc(textoRecorte || 'Quitar fondo')}</button>
+        <button class="py-btn py-sk" id="cc-varita" aria-pressed="${varitaOn}" data-pista="Clic en un color del meme para borrarlo  (Esc la suelta)">${Icons.html7('varita')}Varita</button>
+      </div>
+      ${varitaOn ? `${rango('cc-tolerancia', 'Tolerancia', 0, 60, tolerancia)}
+        <p class="py-label cc-nota">Clic en un color del meme para borrar esa zona. Con Shift, ese color en toda la imagen.</p>` : ''}
+      ${sel.origen ? '<button class="py-btn py-sk ghost" id="cc-restaurar" data-pista="Deshace todos los recortes de este meme">Volver al original</button>' : ''}
+      ${sel.recortado && sel.estilo !== 'polaroid' ? '' : rango('cc-radio', 'Esquinas', 0, 60, sel.radio)}
       ${rango('cc-sombra', 'Sombra', 0, 100, sel.sombra)}
       ${rango('cc-giro', 'Giro', -45, 45, giroVisible(sel.rot), '°')}
       <button class="py-btn py-sk ghost" id="cc-hacerfondo" data-pista="Pasa esta imagen a ser la foto de fondo">Usar de fondo</button>
@@ -535,6 +549,16 @@ function cablearPanel() {
       pedir();
     });
   }
+  $('cc-quitar-fondo')?.addEventListener('click', quitarFondo);
+  $('cc-varita')?.addEventListener('click', () => { varitaOn = !varitaOn; pintarPanel(); ponerCursor(); });
+  conRango('cc-tolerancia', v => { tolerancia = v; });
+  $('cc-restaurar')?.addEventListener('click', () => {
+    const cambios = Recorte.original(sel);
+    if (!cambios) return;
+    Object.assign(sel, cambios);
+    anotar();
+    repintarTodo();
+  });
   $('cc-hacerfondo')?.addEventListener('click', () => {
     const c = sel;
     escena.capas.splice(escena.capas.indexOf(c), 1);
@@ -558,11 +582,86 @@ function cablearPanel() {
 function pintarPanel() {
   const capas = $('cc-capas-cuerpo'), props = $('cc-props');
   if (!capas || !props) return;
+  if (varitaOn && sel?.tipo !== 'meme') varitaOn = false;   // la varita es de un meme: sin meme se suelta
+  ponerCursor();
   relevar(capas, () => { capas.innerHTML = htmlCapas(); }, { mantener: true });
   relevar(props, () => { props.innerHTML = htmlPropiedades(); });
   cablearPanel();
   pintarEstado();
 }
+
+/* ── Quitar el fondo (renderer/js/recorte.js y src/recorte.cjs) ────────────── */
+
+let recortando = false, textoRecorte = '';
+let varitaOn = false, tolerancia = 25;
+
+/** El botón dice en qué anda (bajando el modelo, recortando) sin repintar el panel entero. */
+function marcarRecorte(texto = '') {
+  textoRecorte = texto;
+  const b = $('cc-quitar-fondo');
+  if (!b) return;
+  b.disabled = recortando;
+  b.lastChild.textContent = texto || 'Quitar fondo';
+}
+
+async function quitarFondo() {
+  const c = sel;
+  if (!c || c.tipo !== 'meme' || recortando) return;
+  recortando = true;
+  try {
+    const st = await puente.recorte.estado();
+    if (!st.listo) {
+      recortando = false;
+      const ok = await confirmar({
+        titulo: 'Bajar el recortador',
+        texto: `Quitar fondo usa una IA que corre en tu PC, sin mandar tus fotos a ningún lado. La primera vez hay que bajarla: son ${st.megas} MB, una sola vez.`,
+        si: 'Bajar',
+      });
+      if (!ok) return;
+      recortando = true;
+      marcarRecorte('Bajando 0 %');
+      const soltar = puente.recorte.onAvance(p => marcarRecorte(`Bajando ${p} %`));
+      try { await puente.recorte.bajar(); } finally { soltar(); }
+    }
+    marcarRecorte('Recortando');
+    const { cambios } = await Recorte.conIA(c, rgba => puente.recorte.correr(rgba));
+    if (!escena.capas.includes(c)) return;   // la borraron mientras tanto
+    if (!cambios) { avisar('No encontré nada que dejar en esa imagen', 'error'); return; }
+    Object.assign(c, cambios);
+    anotar();
+    avisar('Fondo quitado');
+  } catch (err) {
+    avisar(`No se pudo quitar el fondo: ${err.message}`, 'error');
+  } finally {
+    recortando = false;
+    marcarRecorte();
+    repintarTodo();
+  }
+}
+
+/** Un clic con la varita sobre el meme elegido. Devuelve false si el clic no era para ella. */
+async function clicVarita(px, py, todo) {
+  const c = sel;
+  if (!varitaOn || !c || c.tipo !== 'meme' || !contiene(c, px, py)) return false;
+  const p = Recorte.pixelDe(c, ...local(c, px, py));
+  if (!p) return true;
+  const { cambios, borrados } = await Recorte.varita(c, p[0], p[1], tolerancia, todo);
+  if (!borrados) return true;
+  if (!cambios) { avisar('Eso borraría el meme entero', 'error'); return true; }
+  Object.assign(c, cambios);
+  anotar();
+  repintarTodo();
+  return true;
+}
+
+function apagarVarita() {
+  if (!varitaOn) return;
+  varitaOn = false;
+  pintarPanel();
+  ponerCursor();
+}
+
+const ponerCursor = () => { if (lienzo) lienzo.classList.toggle('varita', varitaOn && sel?.tipo === 'meme'); };
 
 /* ── Acciones sobre capas ────────────────────────────────────────────────── */
 
@@ -726,6 +825,7 @@ function cablearTeclado() {
     else if (ctrl && tecla === 'd') { e.preventDefault(); duplicar(); }
     else if (ctrl && tecla === 't') { e.preventDefault(); nuevoTexto(); }
     else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); borrar(); }
+    else if (e.key === 'Escape' && varitaOn) apagarVarita();
     else if (e.key === 'Escape' && sel) { sel = null; pintarPanel(); pedir(); }
     else if (e.key.startsWith('Arrow') && sel) {
       e.preventDefault();
@@ -914,7 +1014,7 @@ async function arrancar() {
 }
 
 // A mano en las devtools y en el humo.
-window.Calco = { escena, get sel() { return sel; }, tamano: () => [W, H], recibir, exportar, renderFinal, ESTILOS, ESTILOS_TEXTO };
+window.Calco = { escena, get sel() { return sel; }, tamano: () => [W, H], quitarFondo, clicVarita, get varita() { return varitaOn; }, recibir, exportar, renderFinal, ESTILOS, ESTILOS_TEXTO };
 
 arrancar().catch(err => {
   console.error('[arranque]', err);

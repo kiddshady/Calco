@@ -20,6 +20,7 @@ const { spawn } = require('child_process');
 const { fileURLToPath } = require('url');
 const store = require('./store.cjs');
 const actualizador = require('./actualizador.cjs');
+const recorte = require('./recorte.cjs');
 const PALETAS = require('./paletas.json');
 
 /* Las colecciones que el renderer puede tocar. Es una lista blanca a
@@ -153,4 +154,20 @@ function registerCalco() {
 const IMAGEN = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
   '.gif': 'image/gif', '.bmp': 'image/bmp', '.avif': 'image/avif' };
 
-module.exports = { register: (opts) => { register(opts); registerCalco(); }, COLLECTIONS };
+/* Quitar el fondo (src/recorte.cjs). La bajada del modelo avisa su avance a la
+   ventana que la pidió; por eso este canal no pasa por handle(), que no ve al emisor. */
+function registerRecorte() {
+  handle('recorte:estado', () => recorte.estado());
+  handle('recorte:correr', (rgba) => recorte.recortar(rgba));
+  ipcMain.handle('recorte:bajar', async (e) => {
+    try {
+      await recorte.bajar((pct) => { if (!e.sender.isDestroyed()) e.sender.send('recorte:avance', pct); });
+      return { ok: true, data: true };
+    } catch (err) {
+      console.error('[ipc] recorte:bajar:', err);
+      return { ok: false, error: err?.message || String(err) };
+    }
+  });
+}
+
+module.exports = { register: (opts) => { register(opts); registerCalco(); registerRecorte(); }, COLLECTIONS };

@@ -21,6 +21,12 @@ cuatro horas, las baja y entran al salir de Calco o al tocar «Reiniciar» en la
   que se eligió.
 - **Llenar o Entera:** Llenar cubre todo y recorta lo que sobra; Entera muestra la foto completa y
   rellena el resto con la misma foto desenfocada, como Instagram con una foto cuadrada.
+- **Quitar fondo:** en el panel del meme. Una IA que corre en la PC ([BiRefNet lite](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX),
+  MIT) deja solo lo importante; usa la placa con DirectML si puede y si no el procesador. El
+  modelo (115 MB) se baja la primera vez y se verifica con su sha256. La **Varita** borra con un
+  clic la zona de un color (Shift: ese color en toda la imagen), con su tolerancia. Un meme
+  recortado lleva la sombra y el borde de «Pegado» con su silueta, y «Volver al original» deshace
+  todos los recortes.
 - **Los memes:** soltarlos, pegarlos o «Meme». Ctrl+V toma lo que haya copiado: una captura de
   ShareX o de Win+Shift+S, una imagen del navegador, o archivos de imagen copiados en el Explorador.
   Entran arriba a la derecha, pegados a los márgenes. Se arrastran, la manija de la esquina los
@@ -61,6 +67,7 @@ de actualización: «Calco X.Y.Z — qué trae».
 | `renderer/js/lienzo.js` | La escena de 1080×1920: estilos, medidas, imán y `pintar()`, que sirve igual para la vista previa y para el JPG |
 | `renderer/js/app.js` | El editor (gestos, panel, historial, teclado) y Ajustes |
 | `src/ipc.cjs` | Guardar el JPG, copiarlo, mandarlo a Umbral y leer el portapapeles. Solo toca archivos `calco_*.jpg` de su carpeta |
+| `src/recorte.cjs`, `renderer/js/recorte.js` | Quitar fondo: bajar y correr el modelo (main), y la máscara, la varita y el recuadre de la capa (renderer) |
 | `src/bandeja.cjs` | El ícono de la bandeja y su menú |
 | `src/actualizador.cjs`, `renderer/js/actualizar.js` | Las actualizaciones con electron-updater, sobre los releases de este repo |
 | `renderer/js/marca.js` | La marca: la calcomanía con la esquina despegada |
@@ -72,5 +79,4 @@ Lo de Pyrite (la piel, el shell, los relevos, la escala entera) vive en `rendere
 ## Lo que todavía no tiene
 
 - GIFs animados: entra el primer cuadro.
-- Recortar el fondo de un meme para hacerlo sticker.
 - Guardar la story a medio armar: si salís de Calco, se pierde (la X sola no: esconde).
