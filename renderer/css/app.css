@@ -77,6 +77,7 @@
 .cc-nota { line-height: 12px; }
 
 .cc-estilos { display: grid; grid-template-columns: 75px 75px; gap: 2px; }
+.cc-salida { display: grid; grid-template-columns: 50px 50px; gap: 2px; }
 .cc-fila { display: flex; justify-content: space-between; }
 .cc-fila .py-label { margin-top: 3px; }
 .cc-select .py-btn { width: 110px; min-width: 0; }

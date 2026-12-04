@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    CALCO — la app
-   Una foto de fondo, memes y textos encima, y un JPG al final: una story de
-   1080×1920 de entrada, o el formato que se elija en el panel del fondo.
+   Una foto de fondo, memes y textos encima, y un JPG o un PNG al final: una story
+   de 1080×1920 de entrada, o el formato que se elija en el panel del fondo.
 
    El estado de la escena vive acá (`escena`), no en el DOM: la vista del editor
    se puede repintar entera (al volver de Ajustes, al cambiar la escala) y el
@@ -13,7 +13,7 @@ import { esc, Icons, relevar, avisar, confirmar, iniciar, salir, paleta, paletaA
 import Router from './router.js';
 import { iniciarActualizaciones, vistaUpdate, accionUpdate, onUpdate } from './actualizar.js';
 import * as Recorte from './recorte.js';
-import { PISTA_TEXTO, W, H, MX, MY, U, FORMATOS, ORDEN_FORMATOS, AJUSTES_FONDO, tamanoDe, fijarTamano, ESTILOS, ORDEN_ESTILOS, ESTILOS_TEXTO, ORDEN_TEXTO, FUENTES, COLORES,
+import { PISTA_TEXTO, W, H, MX, MY, U, FORMATOS, ORDEN_FORMATOS, ARCHIVOS, AJUSTES_FONDO, tamanoDe, fijarTamano, ESTILOS, ORDEN_ESTILOS, ESTILOS_TEXTO, ORDEN_TEXTO, FUENTES, COLORES,
   caja, capaEn, contiene, local, imantar, manijas, pintar, rectFondo, margenTexto, anchoMinTexto } from './lienzo.js';
 
 const puente = window.pyrite;
@@ -24,7 +24,7 @@ const estado = {
   info: null,
   ajustes: null,
   escalas: { z: 2, s: 1, posibles: [2] },
-  ultimo: null,   // el último JPG exportado
+  ultimo: null,   // la última imagen exportada
 };
 
 /** La escena: lo único que importa mientras se edita. */
@@ -168,10 +168,17 @@ function elegirArchivo(comoFondo) {
 
 /* ── Exportar ────────────────────────────────────────────────────────────── */
 
+// JPG o PNG, lo que se eligió en el panel del fondo (y queda para la próxima).
+const archivo = () => ARCHIVOS[estado.ajustes?.archivo] ? estado.ajustes.archivo : 'jpg';
+// Con foto de fondo la imagen es opaca entera (la foto, o su versión desenfocada en
+// los costados): un PNG no tendría nada transparente y solo pesaría más. Sale JPG.
+const salida = () => escena.fondo ? 'jpg' : archivo();
+const transparente = () => salida() === 'png';
+
 async function renderFinal(tipo, calidad) {
   const final = document.createElement('canvas');
   final.width = W; final.height = H;
-  pintar(final.getContext('2d'), 1, escena);
+  pintar(final.getContext('2d'), 1, escena, null, { transparente: tipo === 'image/png' && transparente() });
   const blob = await new Promise(ok => final.toBlob(ok, tipo, calidad));
   return new Uint8Array(await blob.arrayBuffer());
 }
@@ -181,7 +188,8 @@ const vacia = () => !escena.fondo && !escena.capas.length;
 async function exportar({ silencioso = false } = {}) {
   if (vacia()) { avisar('No hay nada para exportar todavía', 'error'); return null; }
   try {
-    const file = await puente.calco.guardar(await renderFinal('image/jpeg', 0.92));
+    const a = ARCHIVOS[salida()];
+    const file = await puente.calco.guardar(await renderFinal(a.tipo, a.calidad));
     estado.ultimo = file;
     pintarUltimo();
     if (!silencioso) avisar('Guardada en Imágenes\\Calco');
@@ -213,6 +221,12 @@ async function copiar() {
   }
 }
 
+const pistaDeExportar = () => `Guardar el ${ARCHIVOS[salida()].nombre} en Imágenes\\Calco  (Ctrl+S)`;
+function pistaExportar() {
+  const b = $('cc-exportar');
+  if (b) b.dataset.pista = pistaDeExportar();
+}
+
 function pintarUltimo() {
   const el = $('st-ultimo');
   if (!el) return;
@@ -225,12 +239,12 @@ function pintarUltimo() {
 let lienzo = null, ctx = null, k = 1, cuadro = 0;
 
 /** Los colores de la interfaz sobre el lienzo, leídos de la paleta viva. */
-const coloresUI = () => ({ sel: color('a3'), giro: color('i3'), brillo: color('a4'), oscuro: color('n0'), guia: color('e2') });
+const coloresUI = () => ({ sel: color('a3'), giro: color('i3'), brillo: color('a4'), oscuro: color('n0'), guia: color('e2'), damero: [color('n2'), color('n3')] });
 
 function dibujar() {
   cuadro = 0;
   if (!ctx) return;
-  pintar(ctx, k, escena, { sel, guias, colores: coloresUI(), px: devicePixelRatio });
+  pintar(ctx, k, escena, { sel, guias, colores: coloresUI(), px: devicePixelRatio }, { transparente: transparente() });
 }
 const pedir = () => { if (!cuadro) cuadro = requestAnimationFrame(dibujar); };
 
@@ -424,7 +438,16 @@ function htmlPropiedades() {
     const formato = `
         ${desplegable('cc-formato', 'Formato', FORMATOS, escena.formato)}
         <p class="py-label cc-nota" id="cc-formato-nota">${W}×${H}. ${FORMATOS[escena.formato].pista}</p>`;
-    if (!escena.fondo) return `<h2 class="py-win__bar">Fondo</h2><div class="py-win__body">${formato}<p class="py-label cc-nota">Abrí una foto, soltala sobre el lienzo o pegala con Ctrl+V.</p></div>`;
+    // Sin foto es cuando importa: lo de atrás sale negro en JPG o transparente en PNG.
+    // Con foto sale siempre JPG (ver salida()), así que el selector vive solo acá.
+    if (!escena.fondo) return `<h2 class="py-win__bar">Fondo</h2><div class="py-win__body">${formato}
+        <div class="cc-fila"><span class="py-label">Archivo</span>
+          <div class="py-seg cc-salida" id="cc-salida">
+            ${Object.entries(ARCHIVOS).map(([v, a]) => `<button class="py-btn py-sk" data-v="${v}" data-pista="${a.pista}" aria-pressed="${archivo() === v}">${a.nombre}</button>`).join('')}
+          </div>
+        </div>
+        <p class="py-label cc-nota" id="cc-salida-nota">${ARCHIVOS[archivo()].pista}.</p>
+        <p class="py-label cc-nota">Abrí una foto, soltala sobre el lienzo o pegala con Ctrl+V.</p></div>`;
     return `
       <h2 class="py-win__bar">Fondo</h2>
       <div class="py-win__body">
@@ -536,6 +559,13 @@ function cablearPanel() {
     guardarAjuste({ formato: escena.formato });   // el próximo documento nace con este
     anotar();
     repintarTodo();
+  });
+  $('cc-salida')?.addEventListener('cambio', e => {
+    guardarAjuste({ archivo: e.detail }).then(() => {
+      $('cc-salida-nota').textContent = `${ARCHIVOS[archivo()].pista}.`;
+      pistaExportar();
+      pedir();
+    });
   });
   $('cc-ajuste')?.addEventListener('cambio', e => {
     Object.assign(escena.fondo, { ajuste: e.detail, zoom: 1, dx: 0, dy: 0 });
@@ -762,6 +792,7 @@ function pintarEstado() {
   $('st-capas').textContent = n ? `${n} ${n === 1 ? 'capa' : 'capas'}` : 'Sin capas';
   $('st-foto').textContent = escena.fondo ? `Foto de ${escena.fondo.iw}×${escena.fondo.ih}` : 'Sin foto';
   $('st-tamano').textContent = `${W}×${H}`;
+  pistaExportar();   // con foto o sin foto puede cambiar el archivo que sale
 }
 
 function repintarTodo() {
@@ -782,7 +813,7 @@ function vistaEditor() {
         <span class="cc-sep"></span>
         <button class="py-btn py-sk" id="cc-copiar" data-pista="Copiar la imagen entera  (Ctrl+Shift+C)" ${nada ? 'disabled' : ''}>${Icons.html7('copiar')}Copiar</button>
         <button class="py-btn py-sk" id="cc-celu" data-pista="Guardarla y mandarla al celu por Umbral" ${nada ? 'disabled' : ''}>${Icons.html7('celu')}Al celu</button>
-        <button class="py-btn py-sk primary" id="cc-exportar" data-pista="Guardar el JPG en Imágenes\\Calco  (Ctrl+S)" ${nada ? 'disabled' : ''}>${Icons.html7('bajar')}Exportar</button>
+        <button class="py-btn py-sk primary" id="cc-exportar" data-pista="${pistaDeExportar()}" ${nada ? 'disabled' : ''}>${Icons.html7('bajar')}Exportar</button>
       </div>
     </header>
     <div class="cc-editor">

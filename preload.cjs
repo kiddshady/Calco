@@ -53,7 +53,7 @@ contextBridge.exposeInMainWorld('pyrite', {
     write: (name, data) => call('doc:write', name, data),
   },
 
-  /** Calco: guardar el JPG, copiarlo, mandarlo al celu y leer el portapapeles. */
+  /** Calco: guardar el JPG o el PNG, copiarlo, mandarlo al celu y leer el portapapeles. */
   calco: {
     guardar: (bytes) => call('calco:guardar', bytes),
     mostrar: (file) => call('calco:mostrar', file),

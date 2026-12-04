@@ -93,13 +93,20 @@ const sello = () => {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 };
 
+// Un JPG empieza con FF D8 y un PNG con 89 'PNG': lo que llegue de otra cosa no se escribe.
+const PNG = [0x89, 0x50, 0x4e, 0x47];
+function extension(buf) {
+  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) return 'jpg';
+  if (buf.length >= 8 && PNG.every((b, i) => buf[i] === b)) return 'png';
+  throw new Error('no es un JPG ni un PNG');
+}
+
 async function guardar(bytes) {
   const buf = Buffer.from(bytes);
-  // Un JPG empieza con FF D8: lo que llegue de otra cosa no se escribe.
-  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) throw new Error('no es un JPG');
+  const ext = extension(buf);
   await fsp.mkdir(carpetaSalida(), { recursive: true });
-  let file = path.join(carpetaSalida(), `calco_${sello()}.jpg`);
-  for (let n = 2; fs.existsSync(file); n++) file = path.join(carpetaSalida(), `calco_${sello()}_${n}.jpg`);
+  let file = path.join(carpetaSalida(), `calco_${sello()}.${ext}`);
+  for (let n = 2; fs.existsSync(file); n++) file = path.join(carpetaSalida(), `calco_${sello()}_${n}.${ext}`);
   await fsp.writeFile(file, buf);
   return file;
 }
@@ -107,7 +114,7 @@ async function guardar(bytes) {
 // Solo se muestran o se mandan archivos que Calco mismo escribió.
 function propio(file) {
   const f = path.resolve(String(file || ''));
-  if (path.dirname(f) !== carpetaSalida() || !/^calco_[\d_]+\.jpg$/.test(path.basename(f))) throw new Error('archivo ajeno');
+  if (path.dirname(f) !== carpetaSalida() || !/^calco_[\d_]+\.(jpg|png)$/.test(path.basename(f))) throw new Error('archivo ajeno');
   return f;
 }
 

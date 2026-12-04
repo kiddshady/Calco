@@ -63,6 +63,7 @@ const DEFAULT_SETTINGS = {
   guias: true,             // imantar a los márgenes al arrastrar
   estiloTexto: 'meme',     // con qué estilo nace cada texto nuevo (el último que se eligió)
   formato: 'story',        // el tamaño del documento: story, post, cuadrado, horizontal u original
+  archivo: 'jpg',          // lo que sale al exportar: 'jpg' o 'png' (con transparencia)
 };
 
 /** Migraciones: cada función lleva el archivo de la versión N a la N+1.

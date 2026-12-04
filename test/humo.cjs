@@ -410,9 +410,36 @@ async function correr() {
   ok('Pasar a meme deja la foto como la capa de abajo, elegida, y el fondo vacío',
     await js(`const c = Calco.escena.capas[0]; return !Calco.escena.fondo && Calco.escena.capas.length === ${capasAntesFondo + 1} && Calco.sel === c && c.iw === 1500 && !!document.getElementById('cc-quitar-fondo')`));
   ok('en Original, el lienzo conserva el tamaño de la foto', String(await js(`return Calco.tamano()`)) === '1500,2000');
+
+  // Sin foto atrás es cuando importa el archivo: JPG la pinta de negro, PNG la deja transparente.
+  await js(`document.querySelector('#cc-lista .py-list__row[data-id="fondo"]').click()`);
+  await dormir(450);
+  ok('sin foto, el panel del fondo ofrece JPG y PNG', await js(`return !!document.querySelector('#cc-salida [data-v="png"]') && document.querySelector('#cc-salida [data-v="jpg"]').getAttribute('aria-pressed') === 'true'`));
+  const gs = await fueraDeGrilla(CAPTURAS && 'fondo-vacio-panel');
+  ok('con el selector de archivo, sigue en la grilla', gs.malos === 0, `${gs.malos} bloques, el primero en ${gs.primero}`);
+  await js(`document.querySelector('#cc-salida [data-v="png"]').click()`);
+  await dormir(400);
+  ok('PNG se elige y queda guardado', await js(`return document.querySelector('#cc-salida [data-v="png"]').getAttribute('aria-pressed') === 'true' && (await window.pyrite.settings.get()).archivo === 'png'`));
+  ok('el botón Exportar dice PNG', /PNG/.test(await js(`return document.getElementById('cc-exportar').dataset.pista`)));
+  if (CAPTURAS) await fueraDeGrilla('fondo-vacio-png');
+  await js(`document.getElementById('cc-exportar').click()`);
+  let png = null;
+  for (let i = 0; i < 40 && !png; i++) { await dormir(100); png = fs.readdirSync(SALIDA).find((f) => f.endsWith('.png')); }
+  ok('Exportar escribe un PNG', !!png);
+  if (png) ok('del tamaño del documento', JSON.stringify(nativeImage.createFromPath(path.join(SALIDA, png)).getSize()) === '{"width":1500,"height":2000}');
+  // Lo que no tapa ninguna capa: transparente en PNG, negro en JPG.
+  const alfa = await js(`const capas = Calco.escena.capas; Calco.escena.capas = [];
+    const leer = async (tipo) => { const b = await createImageBitmap(new Blob([await Calco.renderFinal(tipo, 0.92)]));
+      const c = new OffscreenCanvas(b.width, b.height).getContext('2d', { willReadFrequently: true }); c.drawImage(b, 0, 0);
+      return [...c.getImageData(2, 2, 1, 1).data]; };
+    const r = { png: await leer('image/png'), jpg: await leer('image/jpeg') };
+    Calco.escena.capas = capas; return r;`);
+  ok('lo de atrás sale transparente en PNG y negro en JPG', alfa.png[3] === 0 && alfa.jpg[3] === 255 && alfa.jpg[0] < 10, JSON.stringify(alfa));
   await tecla('Z', ['control']);
   await dormir(450);
   ok('Ctrl+Z la devuelve al fondo', await js(`return !!Calco.escena.fondo && Calco.escena.capas.length === ${capasAntesFondo}`));
+  // Con foto atrás no hay nada transparente: aunque PNG quede elegido, sale JPG.
+  ok('con la foto de vuelta, Exportar vuelve a decir JPG', /JPG/.test(await js(`return document.getElementById('cc-exportar').dataset.pista`)));
   await formato('Story');
 
   console.log('\n6. Ajustes y vuelta');

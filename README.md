@@ -42,6 +42,9 @@ cuatro horas, las baja y entran al salir de Calco o al tocar «Reiniciar» en la
   largo baja solo antes de salirse de la imagen.
 - **Salida:** Exportar (Ctrl+S) guarda `calco_<fecha>.jpg` en Imágenes\Calco. «Al celu» lo
   guarda y se lo pasa a Umbral; Copiar (Ctrl+Shift+C) lo deja en el portapapeles como imagen.
+  Sin foto de fondo (por ejemplo, después de quitarle el fondo y pasarla a meme), el panel
+  del fondo deja elegir el archivo: JPG pinta de negro lo de atrás y PNG (`calco_<fecha>.png`)
+  lo deja transparente, con un damero en la vista previa. Con foto sale siempre JPG.
 - **La bandeja:** la X esconde la ventana y Calco queda al lado del reloj, con la story como
   estaba. Para salir del todo: clic derecho en el ícono, «Salir». Se apaga en Ajustes → Programa.
 - Ctrl+Z / Ctrl+Y deshacen y rehacen, Supr borra, Ctrl+D duplica, las flechas empujan (Shift: más).
@@ -68,7 +71,7 @@ de actualización: «Calco X.Y.Z — qué trae».
 |---|---|
 | `renderer/js/lienzo.js` | La escena de 1080×1920: estilos, medidas, imán y `pintar()`, que sirve igual para la vista previa y para el JPG |
 | `renderer/js/app.js` | El editor (gestos, panel, historial, teclado) y Ajustes |
-| `src/ipc.cjs` | Guardar el JPG, copiarlo, mandarlo a Umbral y leer el portapapeles. Solo toca archivos `calco_*.jpg` de su carpeta |
+| `src/ipc.cjs` | Guardar el JPG o el PNG, copiarlo, mandarlo a Umbral y leer el portapapeles. Solo toca archivos `calco_*.jpg` o `.png` de su carpeta |
 | `src/recorte.cjs`, `renderer/js/recorte.js` | Quitar fondo: bajar y correr el modelo (main), y la máscara, la varita y el recuadre de la capa (renderer) |
 | `src/bandeja.cjs` | El ícono de la bandeja y su menú |
 | `src/actualizador.cjs`, `renderer/js/actualizar.js` | Las actualizaciones con electron-updater, sobre los releases de este repo |

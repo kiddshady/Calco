@@ -3,8 +3,8 @@
    Una imagen (una story de 1080×1920 de entrada, o el formato que se elija): una
    foto de fondo y encima capas (memes y textos).
    Este archivo no sabe nada de la interfaz: arma la escena, la pinta a la escala
-   que le pidan y responde qué hay bajo un punto. La vista previa y el JPG final
-   salen de la MISMA función `pintar()`, así lo que se ve es lo que se exporta.
+   que le pidan y responde qué hay bajo un punto. La vista previa y el JPG o PNG
+   final salen de la MISMA función `pintar()`, así lo que se ve es lo que se exporta.
 
    Todo se mide en píxeles del documento. La vista previa pinta con un factor
    k = ancho del canvas / W.
@@ -41,6 +41,13 @@ export const FORMATOS = {
   original: { nombre: 'Original', pista: 'El tamaño de la foto de fondo' },
 };
 export const ORDEN_FORMATOS = ['story', 'post', 'cuadrado', 'horizontal', 'original'];
+
+/* El archivo que sale al exportar. El JPG no sabe de transparencia: lo que no
+   tiene foto sale negro. El PNG lo deja transparente, para los recortes. */
+export const ARCHIVOS = {
+  jpg: { nombre: 'JPG', tipo: 'image/jpeg', calidad: 0.92, pista: 'Lo de atrás sale negro' },
+  png: { nombre: 'PNG', tipo: 'image/png', pista: 'Lo de atrás queda transparente' },
+};
 
 /** El tamaño que le toca al documento. «Original» sigue a la foto (con el lado largo hasta 4096). */
 export function tamanoDe(formato, fondo) {
@@ -510,12 +517,19 @@ function pintarTexto(ctx, c, ui) {
 /**
  * Pinta la escena en `ctx`, cuyo lienzo mide W·k × H·k.
  * `ui` (solo en la vista previa): { sel, guias, colores, px } dibuja la selección y las guías.
+ * Con `transparente`, lo que no tiene foto no se pinta de negro: en el PNG queda
+ * transparente y en la vista previa se ve el damero de siempre.
  */
-export function pintar(ctx, k, escena, ui = null) {
+export function pintar(ctx, k, escena, ui = null, { transparente = false } = {}) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.filter = 'none';
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  if (!transparente) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  } else {
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    if (ui && !escena.fondo) damero(ctx, ui);
+  }
   ctx.setTransform(k, 0, 0, k, 0, 0);
 
   const f = escena.fondo;
@@ -530,6 +544,15 @@ export function pintar(ctx, k, escena, ui = null) {
 
   if (ui) pintarUI(ctx, k, escena, ui);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+/* El damero de lo transparente: cuadros de 8 píxeles lógicos, en dos grises de la paleta. */
+function damero(ctx, { colores, px }) {
+  const { width: w, height: h } = ctx.canvas, l = 8 * Math.max(1, Math.round(px));
+  ctx.fillStyle = colores.damero[0];
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = colores.damero[1];
+  for (let y = 0; y < h; y += l) for (let x = ((y / l) % 2) * l; x < w; x += 2 * l) ctx.fillRect(x, y, l, l);
 }
 
 /* ── La interfaz sobre el lienzo ─────────────────────────────────────────────
