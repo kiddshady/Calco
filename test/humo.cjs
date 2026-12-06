@@ -246,6 +246,35 @@ async function correr() {
       fs.writeFileSync(path.join(CAPTURAS, `texto-${est}.png`), Buffer.from(b64, 'base64'));
     }
   }
+
+  // Las fuentes pixel: se eligen del desplegable, llegan cargadas y Press Start apaga la negrita.
+  await js(`document.querySelector('#cc-fuente .py-btn').click()`);
+  await dormir(250);
+  if (CAPTURAS) await fueraDeGrilla('fuentes-menu');
+  await js(`[...document.querySelectorAll('#cc-fuente .py-menu__it')].find(i => i.textContent === 'Press Start').click()`);
+  await dormir(300);
+  ok('el desplegable ofrece las fuentes pixel', await js(`return Calco.sel.fuente`) === 'pressstart');
+  ok('las fuentes pixel están cargadas', await js(`await document.fonts.ready; return ['400 32px "Press Start 2P"', '400 32px Silkscreen', '700 32px Silkscreen'].every(f => document.fonts.check(f))`));
+  ok('Press Start no tiene negrita: el botón se apaga', await js(`return document.getElementById('cc-negrita').disabled`));
+  if (CAPTURAS) {
+    for (const fuente of ['pressstart', 'silkscreen']) {
+      for (const negrita of [false, true]) {
+        // Solo la capa de texto: las otras del humo la tapan.
+        const b64 = await js(`const c = Calco.sel, antes = { ...c }, capas = Calco.escena.capas;
+          Object.assign(c, { fuente: '${fuente}', negrita: ${negrita}, caja: false, sombra: false, contorno: 30, color: 'blanco', texto: 'Ñandú ¿qué onda?\\n1234 ¡ÁÉÍÓÚ!' });
+          Calco.escena.capas = [c];
+          const u8 = await Calco.renderFinal('image/png');
+          Calco.escena.capas = capas;
+          Object.assign(c, antes);
+          let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+          return btoa(s);`);
+        fs.writeFileSync(path.join(CAPTURAS, `pixel-${fuente}${negrita ? '-negrita' : ''}.png`), Buffer.from(b64, 'base64'));
+      }
+    }
+  }
+  await js(`document.querySelector('#cc-estilo-texto [data-v="meme"]').click()`);
+  await dormir(400);
+  ok('volver a una fuente con negrita la prende de nuevo', await js(`return Calco.sel.fuente === 'impact' && !document.getElementById('cc-negrita').disabled`));
   await js(`document.querySelector('#cc-estilo-texto [data-v="meme"]').click()`);
   await dormir(400);
 

@@ -79,7 +79,10 @@ const rad = g => (g * Math.PI) / 180;
 const medidor = new OffscreenCanvas(1, 1).getContext('2d');
 
 /* ── Texto ───────────────────────────────────────────────────────────────────
-   Fuentes que vienen con Windows (no hay que cargar nada) y colores con su contorno.
+   Fuentes que vienen con Windows y, al final, las pixel que trae Calco (renderer/fonts):
+   esas se cargan al arrancar (cargarFuentes). `pixel` las dibuja con esquinas rectas;
+   `negrita: false` es que no tienen negrita propia, y una sintetizada empasta los píxeles.
+   Pyrite, la de la interfaz, no sirve acá: es COLR, y el lienzo no la contornea y la parte en tiras.
    Los estilos de texto son puntos de partida: después cada capa ajusta lo suyo. */
 export const FUENTES = {
   impact: { nombre: 'Impact', css: 'Impact, "Arial Black", sans-serif' },
@@ -90,7 +93,15 @@ export const FUENTES = {
   comic: { nombre: 'Comic Sans', css: '"Comic Sans MS", cursive' },
   georgia: { nombre: 'Georgia', css: 'Georgia, serif' },
   courier: { nombre: 'Courier', css: '"Courier New", monospace' },
+  pressstart: { nombre: 'Press Start', css: '"Press Start 2P", monospace', pixel: true, negrita: false },
+  silkscreen: { nombre: 'Silkscreen', css: 'Silkscreen, monospace', pixel: true },
 };
+const fuenteDe = c => FUENTES[c.fuente] || FUENTES.impact;
+export const tieneNegrita = c => fuenteDe(c).negrita !== false;
+
+/** Carga las fuentes pixel: el lienzo no espera a una fuente, la dibuja con la de reemplazo. */
+export const cargarFuentes = () => Promise.all(Object.values(FUENTES).filter(f => f.pixel).flatMap(f =>
+  [400, 700].filter(p => p === 400 || f.negrita !== false).map(p => document.fonts.load(`${p} 32px ${f.css}`)))).catch(() => {});
 export const COLORES = {
   blanco: { nombre: 'Blanco', relleno: '#ffffff', borde: '#000000' },
   amarillo: { nombre: 'Amarillo', relleno: '#ffe01a', borde: '#000000' },
@@ -109,7 +120,7 @@ export const ESTILOS_TEXTO = {
 export const ORDEN_TEXTO = ['meme', 'subtitulo', 'comic', 'etiqueta'];
 
 export const fuenteTexto = c =>
-  `${c.negrita ? 700 : 400} ${Math.round(c.tam)}px ${(FUENTES[c.fuente] || FUENTES.impact).css}`;
+  `${c.negrita && tieneNegrita(c) ? 700 : 400} ${Math.round(c.tam)}px ${fuenteDe(c).css}`;
 const trazo = c => (c.tam * (c.contorno ?? 48)) / 300;
 const colorDe = c => COLORES[c.color] || COLORES.blanco;
 
@@ -493,7 +504,8 @@ function pintarTexto(ctx, c, ui) {
   ctx.font = fuenteTexto(c);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  ctx.lineJoin = 'round';
+  // En una fuente pixel todas las esquinas son de 90°: el contorno en punta las deja cuadradas.
+  ctx.lineJoin = fuenteDe(c).pixel ? 'miter' : 'round';
   ctx.miterLimit = 2;
   if (c.sombra) {
     // La de los subtítulos: corta y suave, para que se lea sobre cualquier foto.

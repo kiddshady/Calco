@@ -39,7 +39,10 @@ cuatro horas, las baja y entran al salir de Calco o al tocar «Reiniciar» en la
 - **Texto:** estilos Meme, Subtítulo, Comic y Etiqueta; por capa, fuente, color, contorno,
   negrita, caja y sombra. Varios renglones: Enter baja de renglón, y la manija del costado (la
   celeste) fija el ancho de la caja para que las palabras se reacomoden. Sin tocarla, un texto
-  largo baja solo antes de salirse de la imagen.
+  largo baja solo antes de salirse de la imagen. Hay dos fuentes pixel art,
+  [Press Start 2P](https://fonts.google.com/specimen/Press+Start+2P) (sin negrita) y
+  [Silkscreen](https://fonts.google.com/specimen/Silkscreen), ambas con licencia SIL OFL 1.1
+  (`renderer/fonts/OFL-*.txt`), que contornean con esquinas cuadradas.
 - **Salida:** Exportar (Ctrl+S) guarda `calco_<fecha>.jpg` en Imágenes\Calco. «Al celu» lo
   guarda y se lo pasa a Umbral; Copiar (Ctrl+Shift+C) lo deja en el portapapeles como imagen.
   Sin foto de fondo (por ejemplo, después de quitarle el fondo y pasarla a meme), el panel

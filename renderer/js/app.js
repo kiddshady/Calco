@@ -14,7 +14,7 @@ import Router from './router.js';
 import { iniciarActualizaciones, vistaUpdate, accionUpdate, onUpdate } from './actualizar.js';
 import * as Recorte from './recorte.js';
 import { PISTA_TEXTO, W, H, MX, MY, U, FORMATOS, ORDEN_FORMATOS, ARCHIVOS, AJUSTES_FONDO, tamanoDe, fijarTamano, ESTILOS, ORDEN_ESTILOS, ESTILOS_TEXTO, ORDEN_TEXTO, FUENTES, COLORES,
-  caja, capaEn, contiene, local, imantar, manijas, pintar, rectFondo, margenTexto, anchoMinTexto } from './lienzo.js';
+  caja, capaEn, contiene, local, imantar, manijas, pintar, rectFondo, margenTexto, anchoMinTexto, cargarFuentes, tieneNegrita } from './lienzo.js';
 
 const puente = window.pyrite;
 const $ = id => document.getElementById(id);
@@ -477,7 +477,7 @@ function htmlPropiedades() {
         ${rango('cc-tam', 'Tamaño', 0, 100, tamVisible(sel))}
         ${rango('cc-contorno', 'Contorno', 0, 60, sel.contorno ?? 48)}
         <div class="cc-interruptores">
-          ${interruptor('cc-negrita', 'Negrita', sel.negrita, 'Letra más gruesa')}
+          ${interruptor('cc-negrita', 'Negrita', sel.negrita, 'Letra más gruesa').replace('<button', `<button${tieneNegrita(sel) ? '' : ' disabled'}`)}
           ${interruptor('cc-caja', 'Caja', sel.caja, 'El texto sobre una plaquita, como en Instagram')}
           ${interruptor('cc-sombrita', 'Sombra', sel.sombra, 'Sombra suave abajo, como los subtítulos')}
         </div>
@@ -589,7 +589,12 @@ function cablearPanel() {
     pintarPanel();
     pedir();
   });
-  $('cc-fuente')?.addEventListener('cambio', e => { sel.fuente = llavePorNombre(FUENTES, e.detail); anotar(); pedir(); });
+  $('cc-fuente')?.addEventListener('cambio', e => {
+    sel.fuente = llavePorNombre(FUENTES, e.detail);
+    // Press Start no tiene negrita: el botón se apaga, pero la capa la recuerda para la próxima fuente.
+    $('cc-negrita')?.toggleAttribute('disabled', !tieneNegrita(sel));
+    anotar(); pedir();
+  });
   $('cc-color')?.addEventListener('cambio', e => { sel.color = llavePorNombre(COLORES, e.detail); anotar(); pedir(); });
   conRango('cc-contorno', v => { sel.contorno = v; });
   for (const [id, campo] of [['cc-negrita', 'negrita'], ['cc-caja', 'caja'], ['cc-sombrita', 'sombra']]) {
@@ -1085,6 +1090,9 @@ async function arrancar() {
   onUpdate(() => { if (Router.name === 'ajustes') pintarUpdate(); });
   pintarAspecto();
   pintarEstado();
+  // Un texto pintado antes de que llegue su fuente sale con la de reemplazo: al llegar, se repinta.
+  document.fonts.addEventListener('loadingdone', () => pedir());
+  cargarFuentes().then(() => pedir());
   Router.go('editor');
   puente.win.setBackground(color('n1'));
 
