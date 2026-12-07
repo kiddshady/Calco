@@ -46,6 +46,7 @@ Icons.add7('copiar', ['####...', '#..#...', '#.#####', '###...#', '..#...#', '..
 Icons.add7('bajar', ['...#...', '...#...', '.#.#.#.', '..###..', '#..#..#', '#.....#', '#######']);
 Icons.add7('tijera', ['#.....#', '.#...#.', '..#.#..', '...#...', '..#.#..', '##...##', '##...##']);
 Icons.add7('varita', ['....#..', '...###.', '....#..', '...#...', '..#....', '.#.....', '#......']);
+Icons.add7('goma', ['....##.', '...####', '..#.###', '.#...#.', '.#..#..', '..##...', '#######']);
 Icons.add7('carpeta', ['.......', '###....', '#..####', '#.....#', '#.....#', '#.....#', '#######']);
 Icons.add7('duplicar', ['.......', '####...', '#..####', '#..#..#', '####..#', '...#..#', '...####']);
 
@@ -61,15 +62,46 @@ const foto = () => ({
 });
 let previo = foto();
 
+/* Cada trazo de la goma deja una imagen entera en el historial, y la de una foto del celu pesa
+   50 MB. Pasado el tope se olvidan los pasos más viejos, y las imágenes que ya no usa nadie se
+   cierran a mano: viven en la placa y el recolector no las ve pesadas. */
+const TOPE_HISTORIAL = 768 * 1024 * 1024;
+function imagenes(fotos) {
+  const s = new Set();
+  for (const f of fotos) {
+    if (f.fondo) s.add(f.fondo.bmp);
+    for (const c of f.capas) { if (c.bmp) s.add(c.bmp); if (c.origen) s.add(c.origen.bmp); }
+  }
+  return s;
+}
+const pesan = imgs => [...imgs].reduce((n, b) => n + b.width * b.height * 4, 0);
+
 /** Se llama DESPUÉS de cada cambio terminado (soltar el mouse, soltar un deslizador). */
 function anotar() {
+  terminarTrazo();   // un trazo a medias no puede quedar en el historial: su imagen todavía cambia
+  clearTimeout(luegoT); luegoT = 0;
   ajustarDoc();
+  const habia = imagenes([...atras, ...adelante, previo]);
   atras.push(previo);
   if (atras.length > 80) atras.shift();
   adelante.length = 0;
   previo = foto();
+  let quedan = imagenes([...atras, previo]);
+  while (atras.length > 3 && pesan(quedan) > TOPE_HISTORIAL) { atras.shift(); quedan = imagenes([...atras, previo]); }
+  for (const b of habia) if (!quedan.has(b)) b.close?.();
 }
+
+/** Lo que se hace de a pasitos (la rueda, las flechas) es un solo paso de deshacer. */
+let luegoT = 0;
+function anotarLuego() {
+  clearTimeout(luegoT);
+  luegoT = setTimeout(anotar, 300);
+}
+/** Si había un cambio esperando, se anota ya. */
+const anotarPendiente = () => { if (luegoT) anotar(); };
+
 function volver(desde, hacia) {
+  anotarPendiente();
   if (!desde.length) return;
   hacia.push(foto());
   const f = desde.pop();
@@ -244,7 +276,10 @@ const coloresUI = () => ({ sel: color('a3'), giro: color('i3'), brillo: color('a
 function dibujar() {
   cuadro = 0;
   if (!ctx) return;
-  pintar(ctx, k, escena, { sel, guias, colores: coloresUI(), px: devicePixelRatio }, { transparente: transparente() });
+  // Con la goma no se ve la selección: taparía justo el borde que se está borrando.
+  const goma = gomaActiva();
+  pintar(ctx, k, escena, { sel: goma ? null : sel, guias, goma: goma && gomaEn ? { x: gomaEn[0], y: gomaEn[1], radio: radioGoma() } : null,
+    colores: coloresUI(), px: devicePixelRatio }, { transparente: transparente() });
 }
 const pedir = () => { if (!cuadro) cuadro = requestAnimationFrame(dibujar); };
 
@@ -301,6 +336,8 @@ let gesto = null;
 function alApretar(e) {
   if (e.button !== 0) return;
   const [px, py] = aDoc(e);
+  // La goma se queda con todos los clics: un trazo suele empezar afuera del meme y entrar.
+  if (gomaActiva()) { empezarTrazo(e, px, py); return; }
   if (varitaOn) {
     if (sel?.tipo === 'meme' && contiene(sel, px, py)) { clicVarita(px, py, e.shiftKey); return; }
     apagarVarita();   // un clic afuera del meme vuelve a lo de siempre
@@ -321,6 +358,7 @@ function alApretar(e) {
 
 function alMover(e) {
   const [px, py] = aDoc(e);
+  if (gomaActiva()) { seguirTrazo(e, px, py); return; }
   if (!gesto) { lienzo.dataset.sobre = queHay(px, py).tipo; return; }
   gesto.movio = true;
   const c = gesto.c;
@@ -356,16 +394,24 @@ function alMover(e) {
 }
 
 function alSoltar() {
+  if (trazo) { terminarTrazo(); return; }
   if (gesto?.movio) anotar();
   gesto = null;
   guias = [];
   pedir();
 }
 
-let ruedaT = 0;
 function alRueda(e) {
   e.preventDefault();
   const [px, py] = aDoc(e);
+  if (gomaActiva()) {
+    if (trazo) return;   // el tamaño de un trazo se elige antes de empezarlo
+    gomaTam = Math.max(1, Math.min(100, gomaTam + (e.deltaY < 0 ? 3 : -3)));
+    gomaEn = [px, py];
+    sincronizarPanel();
+    pedir();
+    return;
+  }
   const c = (sel && contiene(sel, px, py)) ? sel : capaEn(escena, px, py);
   const paso = e.deltaY < 0 ? 1 : -1;
   if (c) {
@@ -382,8 +428,7 @@ function alRueda(e) {
   } else return;
   sincronizarPanel();
   pedir();
-  clearTimeout(ruedaT);
-  ruedaT = setTimeout(anotar, 300);   // una ruedita entera es un solo paso de deshacer
+  anotarLuego();
 }
 
 /* ── Panel de capas ──────────────────────────────────────────────────────── */
@@ -460,6 +505,7 @@ function htmlPropiedades() {
         <p class="py-label cc-nota">Original de ${escena.fondo.iw}×${escena.fondo.ih}</p>
         <div class="cc-columna">
           <button class="py-btn py-sk" id="cc-fondo-recortar" data-pista="La pasa a meme y le quita el fondo con la IA" ${recortando ? 'disabled' : ''}>${Icons.html7('tijera')}Quitar fondo</button>
+          <button class="py-btn py-sk" id="cc-fondo-goma" data-pista="La pasa a meme y te da la goma para borrarle partes">${Icons.html7('goma')}Goma</button>
           <button class="py-btn py-sk" id="cc-fondo-meme" data-pista="La foto pasa a ser una capa encima, que se mueve y se recorta">Pasar a meme</button>
         </div>
       </div>`;
@@ -484,6 +530,28 @@ function htmlPropiedades() {
         ${rango('cc-giro', 'Giro', -45, 45, giroVisible(sel.rot), '°')}
       </div>`;
   }
+  const herramientas = `
+        <button class="py-btn py-sk" id="cc-varita" aria-pressed="${varitaOn}" data-pista="Clic en un color del meme para borrarlo  (Esc la suelta)">${Icons.html7('varita')}Varita</button>
+        <button class="py-btn py-sk" id="cc-goma" aria-pressed="${gomaOn}" data-pista="Borrar partes del meme a mano  (E, y Esc la suelta)">${Icons.html7('goma')}Goma</button>`;
+  const restaurar = sel.origen ? '<button class="py-btn py-sk ghost" id="cc-restaurar" data-pista="Deshace todos los recortes de este meme">Volver al original</button>' : '';
+  // Con una herramienta en la mano el panel es de ella: lo demás no entra en una ventana chica.
+  if (varitaOn || gomaOn) {
+    return `
+    <h2 class="py-win__bar">Meme</h2>
+    <div class="py-win__body">
+      <div class="cc-interruptores">${herramientas}</div>
+      ${varitaOn ? `${rango('cc-tolerancia', 'Tolerancia', 0, 60, tolerancia)}
+      <p class="py-label cc-nota">Clic en un color del meme para borrar esa zona. Con Shift, ese color en toda la imagen.</p>` : `
+      <div class="py-seg cc-estilos" id="cc-goma-modo">
+        <button class="py-btn py-sk" data-v="borrar" aria-pressed="${!recuperando()}">Borrar</button>
+        <button class="py-btn py-sk" data-v="recuperar" data-pista="Devuelve lo borrado, también lo que sacó la IA o la varita" aria-pressed="${recuperando()}" ${sel.origen ? '' : 'disabled'}>Recuperar</button>
+      </div>
+      ${rango('cc-goma-tam', 'Tamaño', 1, 100, gomaTam)}
+      ${rango('cc-goma-suave', 'Suavidad', 0, 100, gomaSuave)}
+      <p class="py-label cc-nota">Pintá sobre el meme. La rueda cambia el tamaño de la goma.</p>`}
+      ${restaurar}
+    </div>`;
+  }
   return `
     <h2 class="py-win__bar">Meme</h2>
     <div class="py-win__body">
@@ -493,11 +561,9 @@ function htmlPropiedades() {
       ${rango('cc-ancho', 'Tamaño', 10, 100, Math.round((sel.ancho / W) * 100), '%')}
       <div class="cc-interruptores">
         <button class="py-btn py-sk" id="cc-quitar-fondo" data-pista="Una IA en tu PC deja solo lo importante" ${recortando ? 'disabled' : ''}>${Icons.html7('tijera')}${esc(textoRecorte || 'Quitar fondo')}</button>
-        <button class="py-btn py-sk" id="cc-varita" aria-pressed="${varitaOn}" data-pista="Clic en un color del meme para borrarlo  (Esc la suelta)">${Icons.html7('varita')}Varita</button>
       </div>
-      ${varitaOn ? `${rango('cc-tolerancia', 'Tolerancia', 0, 60, tolerancia)}
-        <p class="py-label cc-nota">Clic en un color del meme para borrar esa zona. Con Shift, ese color en toda la imagen.</p>` : ''}
-      ${sel.origen ? '<button class="py-btn py-sk ghost" id="cc-restaurar" data-pista="Deshace todos los recortes de este meme">Volver al original</button>' : ''}
+      <div class="cc-interruptores">${herramientas}</div>
+      ${restaurar}
       ${sel.recortado && sel.estilo !== 'polaroid' ? '' : rango('cc-radio', 'Esquinas', 0, 60, sel.radio)}
       ${rango('cc-sombra', 'Sombra', 0, 100, sel.sombra)}
       ${rango('cc-giro', 'Giro', -45, 45, giroVisible(sel.rot), '°')}
@@ -515,11 +581,12 @@ function marcarRango(r) {
 function sincronizarPanel() {
   const poner = (id, v) => {
     const r = $(id);
-    if (!r || document.activeElement === r) return;
+    if (!r) return;
     r.value = v;
     marcarRango(r);
   };
   if (!sel) { if (escena.fondo) poner('cc-zoom', Math.round(escena.fondo.zoom * 100)); return; }
+  poner('cc-goma-tam', gomaTam);
   poner('cc-giro', giroVisible(sel.rot));
   if (sel.tipo === 'texto') poner('cc-tam', tamVisible(sel));
   else poner('cc-ancho', Math.round((sel.ancho / W) * 100));
@@ -537,12 +604,12 @@ function cablearPanel() {
   $('cc-borrar')?.addEventListener('click', borrar);
 
   // Cada deslizador: mientras se arrastra, solo se redibuja; al soltarlo, queda en el historial.
-  const conRango = (id, aplicar) => {
+  const conRango = (id, aplicar, alSoltarlo = anotar) => {
     const r = $(id);
     if (!r) return;
     marcarRango(r);
     r.addEventListener('input', () => { marcarRango(r); aplicar(Number(r.value)); pedir(); });
-    r.addEventListener('change', anotar);
+    r.addEventListener('change', () => alSoltarlo());
   };
   conRango('cc-zoom', v => { escena.fondo.zoom = v / 100; });
   conRango('cc-ancho', v => { sel.ancho = Math.round((v / 100) * W); });
@@ -609,14 +676,26 @@ function cablearPanel() {
   }
   $('cc-quitar-fondo')?.addEventListener('click', quitarFondo);
   $('cc-fondo-meme')?.addEventListener('click', () => { if (pasarAMeme()) { anotar(); repintarTodo(); } });
+  $('cc-fondo-goma')?.addEventListener('click', () => {
+    if (!pasarAMeme()) return;
+    gomaOn = true;
+    anotar();
+    repintarTodo();
+  });
   $('cc-fondo-recortar')?.addEventListener('click', () => {
     if (!pasarAMeme()) return;
     anotar();
     repintarTodo();
     quitarFondo();
   });
-  $('cc-varita')?.addEventListener('click', () => { varitaOn = !varitaOn; pintarPanel(); ponerCursor(); });
-  conRango('cc-tolerancia', v => { tolerancia = v; });
+  $('cc-varita')?.addEventListener('click', () => tomar(varitaOn ? null : 'varita'));
+  $('cc-goma')?.addEventListener('click', () => tomar(gomaOn ? null : 'goma'));
+  $('cc-goma-modo')?.addEventListener('cambio', e => { gomaRecupera = e.detail === 'recuperar'; });
+  // Los de una herramienta no tocan la imagen: no van al historial.
+  conRango('cc-tolerancia', v => { tolerancia = v; }, () => {});
+  // Mientras se ajusta, la goma se ve sobre el meme, del tamaño que va quedando.
+  conRango('cc-goma-tam', v => { gomaTam = v; gomaEn = [sel.x, sel.y]; }, () => { gomaEn = null; pedir(); });
+  conRango('cc-goma-suave', v => { gomaSuave = v; }, () => {});
   $('cc-restaurar')?.addEventListener('click', () => {
     const cambios = Recorte.original(sel);
     if (!cambios) return;
@@ -651,7 +730,6 @@ function cablearPanel() {
 function pintarPanel() {
   const capas = $('cc-capas-cuerpo'), props = $('cc-props');
   if (!capas || !props) return;
-  if (varitaOn && sel?.tipo !== 'meme') varitaOn = false;   // la varita es de un meme: sin meme se suelta
   ponerCursor();
   relevar(capas, () => { capas.innerHTML = htmlCapas(); }, { mantener: true });
   relevar(props, () => { props.innerHTML = htmlPropiedades(); });
@@ -663,6 +741,67 @@ function pintarPanel() {
 
 let recortando = false, textoRecorte = '';
 let varitaOn = false, tolerancia = 25;
+
+/* La goma: borra a mano alzada sobre el meme elegido, o devuelve lo borrado. */
+let gomaOn = false, gomaRecupera = false, gomaTam = 35, gomaSuave = 20;
+let gomaEn = null;   // dónde se dibuja el círculo, en píxeles del documento
+let trazo = null;    // el trazo en curso: { c, t, antes }
+
+const gomaActiva = () => gomaOn && sel?.tipo === 'meme';
+const recuperando = () => gomaRecupera && !!sel?.origen;   // sin nada borrado no hay qué recuperar
+// De 2 a 300 píxeles de radio, al cuadrado: abajo, para los detalles, se regula fino.
+const radioGoma = () => (2 + 298 * ((gomaTam - 1) / 99) ** 2) * U;
+
+/** Toma una herramienta ('varita' o 'goma') o las suelta (null). */
+function tomar(cual) {
+  terminarTrazo();
+  varitaOn = cual === 'varita';
+  gomaOn = cual === 'goma';
+  gomaEn = null;
+  pintarPanel();
+  pedir();
+}
+
+function empezarTrazo(e, px, py) {
+  if (recortando) { avisar('Esperá a que termine de quitar el fondo', 'error'); return; }
+  anotarPendiente();
+  // Deshacer el primer trazo tiene que volver con este meme elegido, para seguir con la goma.
+  previo.sel = escena.capas.indexOf(sel);
+  lienzo.setPointerCapture(e.pointerId);
+  trazo = { c: sel, antes: { ...sel }, t: Recorte.goma(sel, { recuperar: recuperando(), radio: radioGoma(), suavidad: gomaSuave }) };
+  seguirTrazo(null, px, py);
+}
+
+function seguirTrazo(e, px, py) {
+  gomaEn = [px, py];
+  if (trazo) {
+    // Entre dos cuadros el mouse pasó por más puntos: con ellos una curva rápida no sale en rectas.
+    const puntos = e?.getCoalescedEvents?.().map(aDoc) || [];
+    for (const [x, y] of [...puntos, [px, py]]) {
+      const cambios = trazo.t.hasta(x, y);
+      if (cambios) Object.assign(trazo.c, cambios);
+    }
+  }
+  pedir();
+}
+
+function terminarTrazo() {
+  if (!trazo) return;
+  const { c, t, antes } = trazo;
+  trazo = null;
+  if (!t.toco) return;
+  const cambios = t.cerrar();
+  if (!cambios) {
+    // Con asignar no alcanza: `antes` puede no tener `origen` ni `recortado`.
+    Object.assign(c, { origen: null, recortado: false }, antes);
+    avisar('Eso borraría el meme entero', 'error');
+  } else {
+    Object.assign(c, cambios);
+    anotar();
+    if (!antes.origen) pintarPanel();   // aparecen Recuperar y Volver al original
+  }
+  pedir();
+}
 
 /** El botón dice en qué anda (bajando el modelo, recortando) sin repintar el panel entero. */
 function marcarRecorte(texto = '') {
@@ -741,13 +880,16 @@ async function clicVarita(px, py, todo) {
 }
 
 function apagarVarita() {
-  if (!varitaOn) return;
-  varitaOn = false;
-  pintarPanel();
-  ponerCursor();
+  if (varitaOn) tomar(null);
 }
 
-const ponerCursor = () => { if (lienzo) lienzo.classList.toggle('varita', varitaOn && sel?.tipo === 'meme'); };
+/** El cursor de la herramienta. La varita y la goma son de un meme: sin meme elegido se sueltan. */
+function ponerCursor() {
+  if (sel?.tipo !== 'meme') varitaOn = gomaOn = false;
+  if (!sel?.origen) gomaRecupera = false;   // si no, el primer borrado la dejaría en Recuperar sin avisar
+  lienzo?.classList.toggle('varita', varitaOn);
+  lienzo?.classList.toggle('goma', gomaOn);
+}
 
 /* ── Acciones sobre capas ────────────────────────────────────────────────── */
 
@@ -781,13 +923,11 @@ function borrar() {
   repintarTodo();
 }
 
-let empujeT = 0;
 function empujar(dx, dy) {
   if (!sel) return;
   sel.x += dx; sel.y += dy;
   pedir();
-  clearTimeout(empujeT);
-  empujeT = setTimeout(anotar, 300);
+  anotarLuego();
 }
 
 /* ── Vista: Editor ───────────────────────────────────────────────────────── */
@@ -808,6 +948,7 @@ function repintarTodo() {
 
 function vistaEditor() {
   const nada = vacia();
+  ponerCursor();   // antes de armar el panel: suelta la herramienta si ya no hay meme elegido
   host.innerHTML = `
     <header class="py-viewhead">
       <div><h1>${FORMATOS[escena.formato].nombre}</h1><p class="py-copy" id="st-ultimo"></p></div>
@@ -842,6 +983,7 @@ function vistaEditor() {
 
   lienzo = $('cc-lienzo');
   ctx = lienzo.getContext('2d');
+  ponerCursor();
   pintarUltimo();
   cablearPanel();
 
@@ -858,7 +1000,10 @@ function vistaEditor() {
   lienzo.addEventListener('pointermove', alMover);
   lienzo.addEventListener('pointerup', alSoltar);
   lienzo.addEventListener('pointercancel', alSoltar);
-  lienzo.addEventListener('pointerleave', () => { if (!gesto) delete lienzo.dataset.sobre; });
+  lienzo.addEventListener('pointerleave', () => {
+    if (!gesto) delete lienzo.dataset.sobre;
+    if (gomaEn && !trazo) { gomaEn = null; pedir(); }
+  });
   lienzo.addEventListener('wheel', alRueda, { passive: false });
   lienzo.addEventListener('dblclick', e => {
     const [px, py] = aDoc(e);
@@ -904,6 +1049,7 @@ function cablearTeclado() {
     const ctrl = e.ctrlKey || e.metaKey, tecla = e.key.toLowerCase();
     if (ctrl && tecla === 'o') { e.preventDefault(); elegirArchivo(true); return; }
     if (Router.name !== 'editor' || enCampo) return;
+    if (trazo) { e.preventDefault(); return; }   // con la goma apoyada, el teclado espera
     if (ctrl && tecla === 'v') { e.preventDefault(); pegar(); }
     else if (ctrl && tecla === 'z' && !e.shiftKey) { e.preventDefault(); volver(atras, adelante); }
     else if (ctrl && (tecla === 'y' || (tecla === 'z' && e.shiftKey))) { e.preventDefault(); volver(adelante, atras); }
@@ -912,7 +1058,8 @@ function cablearTeclado() {
     else if (ctrl && tecla === 'd') { e.preventDefault(); duplicar(); }
     else if (ctrl && tecla === 't') { e.preventDefault(); nuevoTexto(); }
     else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); borrar(); }
-    else if (e.key === 'Escape' && varitaOn) apagarVarita();
+    else if (!ctrl && !e.altKey && tecla === 'e' && sel?.tipo === 'meme') tomar(gomaOn ? null : 'goma');
+    else if (e.key === 'Escape' && (varitaOn || gomaOn)) tomar(null);
     else if (e.key === 'Escape' && sel) { sel = null; pintarPanel(); pedir(); }
     else if (e.key.startsWith('Arrow') && sel) {
       e.preventDefault();
@@ -1055,7 +1202,7 @@ function cablearVentana() {
 }
 
 function pintarAtajos() {
-  const atajos = [['Ctrl+V', 'pegar'], ['Ctrl+Z', 'deshacer'], ['Ctrl+S', 'exportar'], ['Supr', 'borrar'], ['Rueda', 'tamaño'], ['Alt+rueda', 'giro']];
+  const atajos = [['Ctrl+V', 'pegar'], ['Ctrl+Z', 'deshacer'], ['Ctrl+S', 'exportar'], ['Supr', 'borrar'], ['Rueda', 'tamaño'], ['Alt+rueda', 'giro'], ['E', 'goma']];
   $('rail-atajos').innerHTML = atajos.map(([t, q]) => `<div class="cc-atajo"><b>${t}</b><span>${q}</span></div>`).join('');
 }
 
@@ -1105,7 +1252,7 @@ async function arrancar() {
 }
 
 // A mano en las devtools y en el humo.
-window.Calco = { escena, get sel() { return sel; }, tamano: () => [W, H], manijasSel: () => sel && manijas(sel, k, devicePixelRatio), caja, quitarFondo, clicVarita, get varita() { return varitaOn; }, recibir, exportar, renderFinal, ESTILOS, ESTILOS_TEXTO };
+window.Calco = { escena, get sel() { return sel; }, tamano: () => [W, H], manijasSel: () => sel && manijas(sel, k, devicePixelRatio), caja, quitarFondo, clicVarita, get varita() { return varitaOn; }, get goma() { return { on: gomaOn, tam: gomaTam, radio: radioGoma(), suave: gomaSuave, recupera: recuperando(), trazo: !!trazo }; }, recibir, exportar, renderFinal, ESTILOS, ESTILOS_TEXTO };
 
 arrancar().catch(err => {
   console.error('[arranque]', err);

@@ -27,6 +27,10 @@ cuatro horas, las baja y entran al salir de Calco o al tocar «Reiniciar» en la
   clic la zona de un color (Shift: ese color en toda la imagen), con su tolerancia. Un meme
   recortado lleva la sombra y el borde de «Pegado» con su silueta, y «Volver al original» deshace
   todos los recortes.
+- **La goma** (tecla E, en el panel del meme): borra a mano alzada. Se regulan el tamaño (también
+  con la rueda) y la suavidad del borde. En «Recuperar» hace lo contrario: devuelve lo borrado,
+  también lo que sacaron la IA o la varita. Cada trazo es un paso de Ctrl+Z; Esc la suelta. Desde
+  el panel del fondo, «Goma» pasa la foto a meme y empieza a borrar.
 - **Los memes:** soltarlos, pegarlos o «Meme». Ctrl+V toma lo que haya copiado: una captura de
   ShareX o de Win+Shift+S, una imagen del navegador, o archivos de imagen copiados en el Explorador.
   Entran arriba a la derecha, pegados a los márgenes. Se arrastran, la manija de la esquina los
@@ -75,7 +79,7 @@ de actualización: «Calco X.Y.Z — qué trae».
 | `renderer/js/lienzo.js` | La escena de 1080×1920: estilos, medidas, imán y `pintar()`, que sirve igual para la vista previa y para el JPG |
 | `renderer/js/app.js` | El editor (gestos, panel, historial, teclado) y Ajustes |
 | `src/ipc.cjs` | Guardar el JPG o el PNG, copiarlo, mandarlo a Umbral y leer el portapapeles. Solo toca archivos `calco_*.jpg` o `.png` de su carpeta |
-| `src/recorte.cjs`, `renderer/js/recorte.js` | Quitar fondo: bajar y correr el modelo (main), y la máscara, la varita y el recuadre de la capa (renderer) |
+| `src/recorte.cjs`, `renderer/js/recorte.js` | Quitar fondo: bajar y correr el modelo (main), y la máscara, la varita, la goma y el recuadre de la capa (renderer) |
 | `src/bandeja.cjs` | El ícono de la bandeja y su menú |
 | `src/actualizador.cjs`, `renderer/js/actualizar.js` | Las actualizaciones con electron-updater, sobre los releases de este repo |
 | `renderer/js/marca.js` | La marca: la calcomanía con la esquina despegada |

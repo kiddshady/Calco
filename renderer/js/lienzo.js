@@ -332,12 +332,16 @@ function escalonado(ctx, x, y, w, h, r, b) {
    El meme se achica a una grilla de bloques y se vuelve a agrandar sin suavizar.
    Se guarda por capa: rehacerlo en cada cuadro del arrastre sería tirar trabajo. */
 
+/* Mientras la goma pinta, la imagen de la capa es un OffscreenCanvas que cambia en cada cuadro;
+   terminado el trazo vuelve a ser un ImageBitmap. Lo que sale de una imagen viva no se guarda. */
+const viva = bmp => bmp instanceof OffscreenCanvas;
+
 const pixelados = new WeakMap();
 const bloqueDe = c => Math.max(6, Math.round(c.ancho / 44));
 function pixelado(c) {
   const b = bloqueDe(c);
   const cols = Math.max(1, Math.round(c.ancho / b)), filas = Math.max(1, Math.round((c.ancho * c.ih) / c.iw / b));
-  const hecho = pixelados.get(c.bmp);
+  const hecho = !viva(c.bmp) && pixelados.get(c.bmp);
   if (hecho && hecho.cols === cols && hecho.filas === filas) return hecho.lienzo;
   const lienzo = new OffscreenCanvas(cols, filas);
   const g = lienzo.getContext('2d');
@@ -397,7 +401,7 @@ function paramsSombra(c) {
    siendo un marco: el recorte queda sobre el papel. */
 const contornos = new WeakMap();
 function contorno(fuente, p) {
-  const hecho = contornos.get(fuente);
+  const hecho = !viva(fuente) && contornos.get(fuente);
   if (hecho && hecho.p === p) return hecho.lienzo;
   const w = fuente.width + 2 * p, h = fuente.height + 2 * p;
   const lienzo = new OffscreenCanvas(w, h);
@@ -417,12 +421,33 @@ function contorno(fuente, p) {
   return lienzo;
 }
 
+/** Con la goma en la mano el borde blanco se rehace en cada cuadro: sale de una copia de hasta 512. */
+function achicada(bmp) {
+  const f = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
+  const lienzo = new OffscreenCanvas(Math.max(1, Math.round(bmp.width * f)), Math.max(1, Math.round(bmp.height * f)));
+  const g = lienzo.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(bmp, 0, 0, lienzo.width, lienzo.height);
+  return lienzo;
+}
+
+/**
+ * El radio de las esquinas de la imagen (sin el marco), en píxeles del documento. Un meme recortado
+ * ya no se redondea al pintar: la goma las deja hechas en la imagen antes de borrar.
+ */
+export function radioImagen(c) {
+  if (c.estilo === 'polaroid') return 0;
+  const m = caja(c);
+  return Math.max(0, (c.radio / 400) * Math.min(m.bw, m.bh) - (m.bw - m.cw) / 2);
+}
+
 function pintarRecortado(ctx, k, c, m) {
   const pixel = c.estilo === 'pixel', pegado = c.estilo === 'pegado';
   const fuente = pixel ? pixelado(c) : c.bmp;
   const borde = pegado ? (m.bw - m.cw) / 2 : 0;
-  const p = pegado ? Math.max(1, Math.round(borde * (fuente.width / m.cw))) : 0;
-  const forma = pegado ? contorno(fuente, p) : fuente;
+  const molde = pegado && viva(fuente) ? achicada(fuente) : fuente;
+  const p = pegado ? Math.max(1, Math.round(borde * (molde.width / m.cw))) : 0;
+  const forma = pegado ? contorno(molde, p) : fuente;
   const fx = m.cx - borde, fy = m.cy - borde, fw = m.cw + 2 * borde, fh = m.ch + 2 * borde;
 
   const s = paramsSombra(c);
@@ -528,7 +553,8 @@ function pintarTexto(ctx, c, ui) {
 
 /**
  * Pinta la escena en `ctx`, cuyo lienzo mide W·k × H·k.
- * `ui` (solo en la vista previa): { sel, guias, colores, px } dibuja la selección y las guías.
+ * `ui` (solo en la vista previa): { sel, guias, goma, colores, px } dibuja la selección, las guías
+ * y el círculo de la goma.
  * Con `transparente`, lo que no tiene foto no se pinta de negro: en el PNG queda
  * transparente y en la vista previa se ve el damero de siempre.
  */
@@ -587,7 +613,7 @@ export function manijas(c, k, px) {
   };
 }
 
-function pintarUI(ctx, k, escena, { sel, guias = [], colores, px }) {
+function pintarUI(ctx, k, escena, { sel, guias = [], goma = null, colores, px }) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.filter = 'none';
   const a = v => Math.round(v * k);   // del documento al lienzo
@@ -597,6 +623,14 @@ function pintarUI(ctx, k, escena, { sel, guias = [], colores, px }) {
     ctx.fillStyle = colores.guia;
     if (gu.eje === 'x') ctx.fillRect(g(a(gu.v)) - Math.floor(px / 2), 0, px, ctx.canvas.height);
     else ctx.fillRect(0, g(a(gu.v)) - Math.floor(px / 2), ctx.canvas.width, px);
+  }
+
+  if (goma) {
+    ctx.beginPath();
+    // Muy chica no se vería: el círculo nunca baja de 2 píxeles lógicos de radio.
+    ctx.arc(goma.x * k, goma.y * k, Math.max(2 * px, goma.radio * k), 0, Math.PI * 2);
+    ctx.lineWidth = px * 3; ctx.strokeStyle = colores.oscuro; ctx.stroke();
+    ctx.lineWidth = px; ctx.strokeStyle = colores.brillo; ctx.stroke();
   }
 
   if (!sel) return;

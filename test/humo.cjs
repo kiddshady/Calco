@@ -50,6 +50,9 @@ app.on('browser-window-created', (_e, w) => {
   });
 });
 
+// Si otra ventana tapa a esta, Chromium deja de dar cuadros y no entrega la rueda: acá, que siga.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+
 require('../main.cjs');
 
 /** @type {BrowserWindow} */
@@ -424,6 +427,91 @@ async function correr() {
   } else {
     console.log('  (sin el modelo en data/modelos: la IA no se prueba)');
   }
+
+  console.log('\n5c bis. La goma');
+  // El alfa de la capa elegida en un punto del documento, leído de su imagen.
+  const alfaEn = (x, y) => js(`const c = Calco.sel, m = Calco.caja(c), o = new OffscreenCanvas(c.iw, c.ih).getContext('2d', { willReadFrequently: true }); o.drawImage(c.bmp, 0, 0);
+    return o.getImageData(Math.round((${x} - c.x - m.cx) / m.cw * c.iw), Math.round((${y} - c.y - m.cy) / m.ch * c.ih), 1, 1).data[3];`);
+  const enGoma = () => js(`return Calco.goma`);
+  const capaGoma = () => js(`const c = Calco.sel; return { iw: c.iw, ih: c.ih, x: c.x, y: c.y, ancho: c.ancho, recortado: !!c.recortado, bmp: c.bmp.constructor.name }`);
+  await tecla('E');
+  ok('la E la prende, con tamaño y suavidad, y Recuperar apagado', (await enGoma()).on && await js(`return !!document.getElementById('cc-goma-tam') && !!document.getElementById('cc-goma-suave') && document.querySelector('#cc-goma-modo [data-v="recuperar"]').disabled`));
+  ok('sobre el lienzo, el cursor es el círculo', await js(`return getComputedStyle(document.getElementById('cc-lienzo')).cursor`) === 'none');
+  const g0m = await capaGoma();
+  await arrastrar(await enPantalla(300, 1500), await enPantalla(500, 1500));
+  ok('un trazo afuera del meme no le hace nada', JSON.stringify(await capaGoma()) === JSON.stringify(g0m));
+  // Una raya horizontal por el medio, que no llega a los bordes.
+  await arrastrar(await enPantalla(sticker.x - 120, sticker.y), await enPantalla(sticker.x + 120, sticker.y));
+  const rayada = await capaGoma();
+  ok('una raya borra por donde pasó', await alfaEn(sticker.x, sticker.y) === 0 && await alfaEn(sticker.x - 100, sticker.y) === 0 && await alfaEn(sticker.x + 100, sticker.y) === 0);
+  ok('y lo demás queda entero', await alfaEn(sticker.x, sticker.y - 120) === 255 && await alfaEn(sticker.x - 200, sticker.y) === 255);
+  ok('el meme no se mueve ni cambia de tamaño', rayada.iw === 600 && Math.abs(rayada.x - sticker.x) < 0.01 && Math.abs(rayada.ancho - sticker.ancho) < 0.01 && rayada.bmp === 'ImageBitmap', JSON.stringify(rayada));
+  ok('y conserva las esquinas redondeadas', await js(`const c = Calco.sel, o = new OffscreenCanvas(c.iw, c.ih).getContext('2d', { willReadFrequently: true }); o.drawImage(c.bmp, 0, 0); return o.getImageData(1, 1, 1, 1).data[3] === 0 && o.getImageData(40, 40, 1, 1).data[3] === 255`));
+  const gg = await fueraDeGrilla(CAPTURAS && 'goma-panel');
+  ok('con el panel de la goma, sigue en la grilla', gg.malos === 0, `${gg.malos} bloques, el primero en ${gg.primero}`);
+  ok('el panel entra entero', await js(`return document.getElementById('cc-props').getBoundingClientRect().bottom <= document.querySelector('.cc-editor').getBoundingClientRect().bottom`));
+  // La rueda regula el tamaño de la goma y no el del meme.
+  const [rx, ry] = await enPantalla(sticker.x, sticker.y);
+  const tam0 = (await enGoma()).tam;
+  win.webContents.sendInputEvent({ type: 'mouseWheel', x: rx, y: ry, deltaX: 0, deltaY: 120, canScroll: true });
+  await dormir(300);
+  ok('la rueda agranda la goma y el meme queda igual', (await enGoma()).tam === tam0 + 3 && (await capaGoma()).ancho === rayada.ancho && await js(`return document.getElementById('cc-goma-tam').value`) === String(tam0 + 3), JSON.stringify(await enGoma()));
+  // Borrar toda la mitad de arriba la recorta; Recuperar la trae de vuelta, aunque ya quede afuera de la caja.
+  const ponerRango = (id, v) => js(`const r = document.getElementById('${id}'); r.value = ${v}; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change'));`);
+  await ponerRango('cc-goma-tam', 70);
+  await arrastrar(await enPantalla(sticker.x - 300, sticker.y - 200), await enPantalla(sticker.x + 230, sticker.y - 200), 16);
+  const cortada = await capaGoma();
+  ok('borrar un borde entero achica la caja a lo que quedó', cortada.ih < 560 && cortada.y > sticker.y + 5, JSON.stringify(cortada));
+  await js(`document.querySelector('#cc-goma-modo [data-v="recuperar"]').click()`);
+  await arrastrar(await enPantalla(sticker.x - 300, sticker.y - 200), await enPantalla(sticker.x + 230, sticker.y - 200), 16);
+  const vuelta = await capaGoma();
+  ok('Recuperar devuelve lo borrado, en su lugar', vuelta.ih === 600 && Math.abs(vuelta.y - sticker.y) < 0.01 && await alfaEn(sticker.x, sticker.y - 200) === 255, JSON.stringify(vuelta));
+  await tecla('Z', ['control']);
+  await tecla('Z', ['control']);
+  ok('cada trazo es un paso de Ctrl+Z, y la goma sigue en la mano', (await enGoma()).on && (await capaGoma()).ih === 600 && await alfaEn(sticker.x, sticker.y) === 0);
+  if (CAPTURAS) {
+    for (const est of ['flotante', 'pegado', 'polaroid', 'pixel']) {
+      const b64 = await js(`const c = Calco.sel, antes = { ...c }, e = Calco.ESTILOS['${est}'];
+        Object.assign(c, { estilo: '${est}', radio: e.radio, sombra: e.sombra });
+        const u8 = await Calco.renderFinal('image/png'); Object.assign(c, antes);
+        let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s);`);
+      fs.writeFileSync(path.join(CAPTURAS, `goma-${est}.png`), Buffer.from(b64, 'base64'));
+    }
+  }
+  await tecla('Z', ['control']);
+  ok('y el primero vuelve al meme como entró', await js(`const c = Calco.sel; return c.iw === 600 && !c.recortado && !c.origen`));
+  // Girado, la goma tiene que caer igual donde está el mouse.
+  await js(`Calco.sel.rot = 30;`);
+  await ponerRango('cc-goma-tam', 30);
+  await arrastrar(await enPantalla(sticker.x + 150, sticker.y), await enPantalla(sticker.x + 151, sticker.y));
+  const girada = await js(`const c = Calco.sel, o = new OffscreenCanvas(c.iw, c.ih).getContext('2d', { willReadFrequently: true }); o.drawImage(c.bmp, 0, 0);
+    const e = c.ancho / c.iw, a = -Math.PI / 6; return o.getImageData(Math.round(c.iw / 2 + 150 * Math.cos(a) / e), Math.round(c.ih / 2 + 150 * Math.sin(a) / e), 1, 1).data[3];`);
+  ok('en un meme girado borra donde está el mouse', girada === 0, String(girada));
+  await tecla('Z', ['control']);
+  // Una goma enorme se llevaría todo: avisa y lo deja como estaba.
+  await ponerRango('cc-goma-tam', 100);
+  await ponerRango('cc-goma-suave', 0);
+  await arrastrar(await enPantalla(sticker.x - 200, sticker.y), await enPantalla(sticker.x + 200, sticker.y));
+  ok('no deja borrar el meme entero', await js(`const c = Calco.sel; return c.iw === 600 && !c.recortado && c.bmp.constructor.name === 'ImageBitmap'`));
+  // Una foto de 12 megapíxeles, con Pegado, que es lo más pesado: rehace el borde en cada cuadro.
+  win.moveTop();
+  const pesada = await js(`const o = new OffscreenCanvas(4000, 3000), g = o.getContext('2d'); g.fillStyle = '#c08040'; g.fillRect(0, 0, 4000, 3000);
+    const c = Calco.sel, antes = { ...c }; Object.assign(c, { bmp: o.transferToImageBitmap(), iw: 4000, ih: 3000, ancho: 900, estilo: 'pegado', x: 540, y: 900, rot: 0 });
+    const l = document.getElementById('cc-lienzo'), b = l.getBoundingClientRect(), poner = l.setPointerCapture; l.setPointerCapture = () => {};
+    const ev = (t, x, y) => l.dispatchEvent(new PointerEvent(t, { clientX: b.left + x / 1080 * b.width, clientY: b.top + y / 1920 * b.height, button: 0, pointerId: 1 }));
+    const r = document.getElementById('cc-goma-tam'); r.value = 35; r.dispatchEvent(new Event('input'));
+    // Con otra ventana encima Chromium no da cuadros: sin el reloj, el humo se quedaba esperando para siempre.
+    let tapada = false;
+    const cuadro = () => tapada ? null : new Promise(f => { const t = setTimeout(() => { tapada = true; f(); }, 1000); requestAnimationFrame(() => { clearTimeout(t); f(); }); });
+    ev('pointerdown', 200, 900); await cuadro();
+    const t0 = performance.now(); for (let i = 1; i <= 40; i++) { ev('pointermove', 200 + i * 15, 900 + 60 * Math.sin(i / 4)); await cuadro(); }
+    const t1 = performance.now(); ev('pointerup', 800, 900); const t2 = performance.now();
+    l.setPointerCapture = poner; const bien = c.recortado && c.iw === 4000; Object.assign(c, { origen: null, recortado: false }, antes);
+    return { bien, tapada, porCuadro: +((t1 - t0) / 40).toFixed(1), cierre: Math.round(t2 - t1) };`);
+  ok(pesada.tapada ? 'una foto de 12 MP se borra (sin medir: la ventana quedó tapada)' : `con una foto de 12 MP va fluida (${pesada.porCuadro} ms por cuadro, ${pesada.cierre} ms al soltar)`,
+    pesada.bien && (pesada.tapada || (pesada.porCuadro < 40 && pesada.cierre < 400)), JSON.stringify(pesada));
+  await tecla('Escape');
+  ok('Esc la suelta, con el meme todavía elegido', !(await enGoma()).on && await js(`return Calco.sel?.tipo === 'meme' && !!document.getElementById('cc-estilo')`));
   await js(`const c = Calco.escena.capas.at(-1); Calco.escena.capas.pop();`);
   await tecla('Escape');
   await dormir(300);
@@ -455,6 +543,7 @@ async function correr() {
   let png = null;
   for (let i = 0; i < 40 && !png; i++) { await dormir(100); png = fs.readdirSync(SALIDA).find((f) => f.endsWith('.png')); }
   ok('Exportar escribe un PNG', !!png);
+  await dormir(500);   // el archivo aparece antes de estar escrito entero
   if (png) ok('del tamaño del documento', JSON.stringify(nativeImage.createFromPath(path.join(SALIDA, png)).getSize()) === '{"width":1500,"height":2000}');
   // Lo que no tapa ninguna capa: transparente en PNG, negro en JPG.
   const alfa = await js(`const capas = Calco.escena.capas; Calco.escena.capas = [];
