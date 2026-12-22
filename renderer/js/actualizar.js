@@ -13,6 +13,7 @@ import { avisar } from './pyrite.js';
 const api = window.pyrite?.update;
 let estado = null;
 let avisada = null;            // la versión de la que ya se avisó (un aviso por versión)
+let rechazada = null;          // la versión sin firma de la que ya se avisó
 const oyentes = new Set();
 
 const pct = (s) => Math.round((s.progreso?.pct || 0) * 100);
@@ -42,6 +43,9 @@ function alCambiar(s) {
     avisar(`Calco ${s.version} está lista: reiniciá desde la barra de abajo`);
   } else if (s.manual && s.fase === 'al-dia' && antes?.fase === 'buscando') {
     avisar(`Estás al día: Calco ${s.actual} es la última`);
+  } else if (s.fase === 'error' && s.sinFirma) {
+    if (s.manual || rechazada !== s.sinFirma) avisar(s.error, 'error');
+    rechazada = s.sinFirma;
   } else if (s.fase === 'error' && (s.manual || antes?.fase === 'descargando') && antes?.error !== s.error) {
     avisar(`No se pudo actualizar: ${s.error}`, 'error');
   }

@@ -22,6 +22,9 @@
      PORTABLE_EXECUTABLE_FILE en el entorno, y es la única forma de saberlo
      desde adentro.
 
+   Nada se instala sin la firma de Fran (src/firma/barrera.cjs): cada release la
+   trae en su latest.yml y acá se comprueba contra el instalador bajado.
+
    El módulo carga con Node pelado a propósito —los require de Electron van
    defensivos, igual que en store.cjs— para poder probar las decisiones sin
    levantar la app. Portado de Quire, donde está probado de punta a punta.
@@ -33,6 +36,9 @@ try { electronApp = require('electron').app; } catch { /* fuera de Electron */ }
 /* electron-updater se carga tarde, adentro de iniciar(): requiere Electron y no
    tiene por qué existir cuando este archivo se abre desde un test. */
 let autoUpdater = null;
+let barrera = null;
+const { ponerBarrera } = require('./firma/barrera.cjs');
+const { APP_ID } = require('./firma/app.cjs');
 
 const RELEASES = 'https://github.com/kiddshady/Calco/releases';
 
@@ -68,6 +74,7 @@ const VACIO = {
   progreso: { pct: 0, transferido: 0, total: 0, bps: 0 },
   motivo: '',
   error: '',
+  sinFirma: null,     // la versión que se rechazó por la firma
   url: RELEASES,
   /* Si la última búsqueda la pidió el usuario. Sin esto, un "estás al día" o un
      error de red aparecerían como cartel en cada arranque, que es exactamente
@@ -106,6 +113,7 @@ function iniciar(getWin, {
   portable = !!process.env.PORTABLE_EXECUTABLE_FILE,
   updater = null,
   autoDescargar = false,
+  firma = {},          // solo los tests: su clave y la versión instalada
 } = {}) {
   dameVentana = getWin;
   estado = { ...VACIO, actual: electronApp?.getVersion() || '' };
@@ -120,9 +128,17 @@ function iniciar(getWin, {
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.logger = null;
 
-  autoUpdater.on('checking-for-update', () => fijar({ fase: 'buscando', error: '' }));
+  barrera = ponerBarrera(autoUpdater, {
+    appId: APP_ID,
+    actual: () => estado.actual,
+    alRechazar: (version) => fijar({ fase: 'error', sinFirma: version, error: `Calco ${version} no viene con una firma válida, así que no se instala` }),
+    ...firma,
+  });
+
+  autoUpdater.on('checking-for-update', () => fijar({ fase: 'buscando', error: '', sinFirma: null }));
 
   autoUpdater.on('update-available', (info) => {
+    if (!barrera.ofrecible(info)) return;
     fijar({
       fase: 'disponible',
       version: info?.version || null,
@@ -146,11 +162,14 @@ function iniciar(getWin, {
     },
   }));
 
-  autoUpdater.on('update-downloaded', (info) => fijar({
-    fase: 'listo',
-    version: info?.version || estado.version,
-    progreso: { ...estado.progreso, pct: 1 },
-  }));
+  autoUpdater.on('update-downloaded', async (info) => {
+    if (!await barrera.bajada(info)) return;
+    fijar({
+      fase: 'listo',
+      version: info?.version || estado.version,
+      progreso: { ...estado.progreso, pct: 1 },
+    });
+  });
 
   autoUpdater.on('error', (err) => fijar({ fase: 'error', error: mensaje(err) }));
 }
@@ -168,8 +187,9 @@ function fallo(err) {
 
 async function buscar({ manual = false } = {}) {
   if (!autoUpdater || estado.fase === 'sin-soporte') return estado;
-  // Una búsqueda ya en curso, o una descarga andando, no se pisan.
-  if (estado.fase === 'buscando' || estado.fase === 'descargando') return estado;
+  // Una búsqueda en curso, una descarga andando o una ya bajada no se pisan: con
+  // la de cada cuatro horas, el botón «Reiniciar» se iba y volvía.
+  if (['buscando', 'descargando', 'listo'].includes(estado.fase)) return estado;
 
   /* `manual` se anota sin avisar. Avisarlo acá mandaba el desenlace de la
      búsqueda ANTERIOR con el `manual` nuevo puesto —un "al día" viejo, un error
@@ -196,8 +216,9 @@ async function descargar() {
   return estado;
 }
 
-function instalar() {
+async function instalar() {
   if (!autoUpdater || estado.fase !== 'listo') return false;
+  if (!await barrera.lista()) return false;
   /* quitAndInstall cierra la app. Llamarlo adentro del handler de IPC deja al
      renderer esperando una respuesta que ya no va a llegar nunca: primero se
      contesta, después se cierra. */

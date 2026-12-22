@@ -20,7 +20,7 @@
     "humo": "electron test/humo.cjs",
     "humo:salida": "electron test/salida.cjs",
     "build": "electron-builder --win --publish never",
-    "release": "electron-builder --win --publish always"
+    "release": "node ../Rad/tools/release.mjs ."
   },
   "dependencies": {
     "electron-updater": "^6.8.11",

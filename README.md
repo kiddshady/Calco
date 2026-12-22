@@ -72,8 +72,13 @@ npm run humo:salida   # sale de Calco recién hecho un cambio y comprueba que qu
 npm run build   # el instalador en dist/
 ```
 
-Para publicar: subir la versión en `package.json`, commit y push, y
-`GH_TOKEN=$(gh auth token) npm run release`. El título del release es lo que muestra el aviso
+Las actualizaciones van firmadas (`src/firma/`): Calco no instala un release que no traiga la
+firma de la clave de publicación. Los archivos de esa carpeta, salvo `app.cjs`, son copias de
+[Rad](https://github.com/kiddshady/Rad) (`tools/firma-suelta`).
+
+Para publicar: `npm version x.y.z`, `git push --follow-tags`, y
+`npm run release -- --title "qué trae" --notes notas.md` con `GH_TOKEN` y la clave (pide su
+contraseña en la terminal). El título del release es lo que muestra el aviso
 de actualización: «Calco X.Y.Z — qué trae».
 
 ## El mapa

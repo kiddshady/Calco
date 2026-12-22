@@ -16,9 +16,30 @@
 
 import { createRequire } from 'module';
 import { EventEmitter } from 'events';
+import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 const require = createRequire(import.meta.url);
 const upd = require('../src/actualizador.cjs');
+const firma = require('../src/firma/firma.cjs');
+const { APP_ID } = require('../src/firma/app.cjs');
+
+/* Claves de usar y tirar: acá no se firma nunca con la de verdad. */
+const { privateKey: priv } = crypto.generateKeyPairSync('ed25519');
+const { privateKey: otra } = crypto.generateKeyPairSync('ed25519');
+const deTest = { publicKey: firma.publicaDe(priv), actual: () => '1.0.0' };
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'calco-firma-'));
+/** Una versión como la que publica release.mjs: el instalador y su info. */
+function version(v, { clave = priv, firmar = true, appId = APP_ID } = {}) {
+  const file = path.join(tmp, `${v}-${crypto.randomUUID()}.exe`);
+  fs.writeFileSync(file, crypto.randomBytes(4096));
+  const info = { version: v, releaseName: `Calco ${v}`, files: [{ size: 1234 }] };
+  if (firmar) info.radSignature = firma.firmar(clave, { appId, version: v, sha512: firma.sha512Sync(file) });
+  return { file, info };
+}
+const hasta = async (fn) => { for (let i = 0; i < 100 && !fn(); i++) await new Promise((r) => setTimeout(r, 10)); };
 
 let pass = 0; let fail = 0;
 const ok = (n, c, x = '') => { if (c) { pass++; console.log(`  ok   ${n}`); } else { fail++; console.log(`  FALLA ${n} ${x}`); } };
@@ -54,7 +75,7 @@ console.log('\n3. Sin iniciar(), nada se dispara');
 ok('el estado arranca inactivo', upd.leer().fase === 'inactivo');
 ok('buscar no explota', await upd.buscar({ manual: true }).then(() => true, () => false));
 ok('descargar no explota', await upd.descargar().then(() => true, () => false));
-ok('instalar dice que no', upd.instalar() === false);
+ok('instalar dice que no', await upd.instalar() === false);
 ok('y el estado sigue intacto', upd.leer().fase === 'inactivo');
 
 console.log('\n4. Una búsqueda, un solo desenlace');
@@ -69,7 +90,13 @@ console.log('\n4. Una búsqueda, un solo desenlace');
 /* Se porta como el real en lo que importa: emite antes de resolver, y cuando
    falla emite 'error' Y rechaza con el mismo error. */
 class UpdaterFalso extends EventEmitter {
-  constructor() { super(); this.hay = null; this.falla = null; }
+  constructor() {
+    super(); this.hay = null; this.falla = null; this.archivo = null; this.instaladas = 0;
+    this.downloadedUpdateHelper = { versionInfo: null, async clear() { this.versionInfo = null; } };
+  }
+  get installerPath() { return this.archivo; }
+  install() { this.instaladas++; return true; }
+  quitAndInstall(...a) { return this.install(...a); }
   async checkForUpdates() {
     this.emit('checking-for-update');
     if (this.falla) { this.emit('error', this.falla); throw this.falla; }
@@ -77,7 +104,8 @@ class UpdaterFalso extends EventEmitter {
   }
   async downloadUpdate() {
     if (this.falla) { this.emit('error', this.falla); throw this.falla; }
-    this.emit('update-downloaded', this.hay);
+    this.downloadedUpdateHelper.versionInfo = this.hay;
+    this.emit('update-downloaded', { ...this.hay, downloadedFile: this.archivo });
   }
 }
 
@@ -86,7 +114,7 @@ const ventana = { isDestroyed: () => false, webContents: { send: (_canal, e) => 
 const fases = () => enviados.map((e) => e.fase).join(' → ');
 const falso = new UpdaterFalso();
 
-upd.iniciar(() => ventana, { empaquetada: true, portable: false, updater: falso });
+upd.iniciar(() => ventana, { empaquetada: true, portable: false, updater: falso, firma: deTest });
 ok('con soporte, arranca inactivo', upd.leer().fase === 'inactivo');
 
 // La búsqueda silenciosa del arranque, sin nada nuevo.
@@ -117,7 +145,7 @@ ok('y ya no queda error en el estado', upd.leer().error === '');
 
 // Hay versión nueva y la descarga falla: lo mismo, un solo error.
 enviados.length = 0;
-falso.hay = { version: '9.9.9', releaseName: 'Calco 9.9.9', files: [{ size: 1234 }] };
+falso.hay = version('9.9.9').info;
 await upd.buscar({ manual: true });
 ok('con versión nueva: buscando → disponible', fases() === 'buscando → disponible', fases());
 ok('y dice cuál y cuánto pesa', upd.leer().version === '9.9.9' && upd.leer().bytes === 1234);
@@ -131,14 +159,59 @@ console.log('\n5. Autoupdate: lo nuevo se baja solo');
   const env2 = [];
   const v2 = { isDestroyed: () => false, webContents: { send: (_c, e) => env2.push(e) } };
   const f2 = new UpdaterFalso();
-  f2.hay = { version: '9.9.9', releaseName: 'Calco 9.9.9', files: [{ size: 1234 }] };
-  upd.iniciar(() => v2, { empaquetada: true, portable: false, updater: f2, autoDescargar: true });
+  const buena = version('9.9.9');
+  f2.hay = buena.info; f2.archivo = buena.file;
+  upd.iniciar(() => v2, { empaquetada: true, portable: false, updater: f2, autoDescargar: true, firma: deTest });
   await upd.buscar({ manual: false });
-  await new Promise((r) => setTimeout(r, 20));
+  await hasta(() => upd.leer().fase === 'listo');
   const f = env2.map((e) => e.fase).join(' → ');
   ok('buscando → disponible → descargando → listo, sin que nadie toque nada', f === 'buscando → disponible → descargando → listo', f);
   ok('y queda lista para entrar al cerrar', upd.leer().fase === 'listo' && upd.leer().version === '9.9.9');
+  env2.length = 0;
+  await upd.buscar({ manual: false });
+  ok('con una lista, la búsqueda de cada cuatro horas no la mueve', env2.length === 0 && upd.leer().fase === 'listo');
+  await upd.instalar();
+  await hasta(() => f2.instaladas);
+  ok('firmada, se instala', f2.instaladas === 1);
 }
+
+console.log('\n6. Sin la firma de Fran no se instala nada');
+{
+  const probar = async (v) => {
+    const env = [];
+    const f = new UpdaterFalso();
+    f.hay = v.info; f.archivo = v.file;
+    upd.iniciar(() => ({ isDestroyed: () => false, webContents: { send: (_c, e) => env.push(e) } }),
+      { empaquetada: true, updater: f, autoDescargar: true, firma: deTest });
+    await upd.buscar();
+    await hasta(() => ['error', 'listo'].includes(upd.leer().fase));
+    await hasta(() => !fs.existsSync(v.file) || !v.info.radSignature);
+    return { f, fases: env.map((e) => e.fase) };
+  };
+  const sin = await probar(version('9.9.9', { firmar: false }));
+  ok('sin firma: ni se baja', sin.fases.join(' → ') === 'buscando → error', sin.fases.join(' → '));
+  ok('y lo dice', /9\.9\.9 no viene con una firma válida/.test(upd.leer().error) && upd.leer().sinFirma === '9.9.9');
+
+  for (const [nombre, v] of [
+    ['firmada con otra clave', version('9.9.9', { clave: otra })],
+    ['firmada para otra app', version('9.9.9', { appId: 'com.umbrovex.scrawl' })],
+    ['alterada', (() => { const x = version('9.9.9'); fs.appendFileSync(x.file, 'x'); return x; })()],
+  ]) {
+    const { f, fases } = await probar(v);
+    ok(`${nombre}: no queda lista y se borra`, !fases.includes('listo') && !fs.existsSync(v.file), fases.join(' → '));
+    ok(`${nombre}: el instalar del cierre se niega`, f.install() === false && f.instaladas === 0);
+  }
+
+  // Cambiada en la caché después de verificada: la barrera es el install.
+  const v = version('9.9.9');
+  const f = new UpdaterFalso(); f.hay = v.info; f.archivo = v.file;
+  upd.iniciar(() => null, { empaquetada: true, updater: f, autoDescargar: true, firma: deTest });
+  await upd.buscar();
+  await hasta(() => upd.leer().fase === 'listo');
+  fs.appendFileSync(v.file, 'x');
+  ok('cambiada después de lista: Reiniciar se niega', await upd.instalar() === false && f.instaladas === 0 && upd.leer().fase === 'error');
+}
+fs.rmSync(tmp, { recursive: true, force: true });
 
 console.log(`\n═══ ${pass} ok · ${fail} fallas ═══\n`);
 process.exit(fail ? 1 : 0);
