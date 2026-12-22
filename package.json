@@ -16,8 +16,9 @@
     "start": "electron .",
     "dev": "electron . --dev",
     "generar": "node tools/font.mjs && node tools/paletas.mjs && node tools/marca.mjs",
-    "test": "node test/sistema.test.mjs && node test/store.test.mjs && node test/actualizador.test.mjs",
+    "test": "node test/sistema.test.mjs && node test/store.test.mjs && node test/borrador.test.mjs && node test/actualizador.test.mjs",
     "humo": "electron test/humo.cjs",
+    "humo:salida": "electron test/salida.cjs",
     "build": "electron-builder --win --publish never",
     "release": "electron-builder --win --publish always"
   },

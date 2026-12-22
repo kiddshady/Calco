@@ -21,6 +21,7 @@ const { fileURLToPath } = require('url');
 const store = require('./store.cjs');
 const actualizador = require('./actualizador.cjs');
 const recorte = require('./recorte.cjs');
+const borrador = require('./borrador.cjs');
 const PALETAS = require('./paletas.json');
 
 /* Las colecciones que el renderer puede tocar. Es una lista blanca a
@@ -194,4 +195,14 @@ function registerRecorte() {
   });
 }
 
-module.exports = { register: (opts) => { register(opts); registerCalco(); registerRecorte(); }, COLLECTIONS };
+/* La story a medio armar (src/borrador.cjs). */
+function registerBorrador() {
+  handle('borrador:leer', () => borrador.leer());
+  handle('borrador:imagen', (id, bytes) => borrador.imagen(id, bytes));
+  handle('borrador:guardar', (escena) => borrador.guardar(escena));
+  handle('borrador:firme', () => borrador.firme());
+  handle('borrador:borrar', () => borrador.borrar());
+  handle('borrador:apartar', () => borrador.apartar());
+}
+
+module.exports = { register: (opts) => { register(opts); registerCalco(); registerRecorte(); registerBorrador(); }, COLLECTIONS };

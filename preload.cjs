@@ -71,6 +71,18 @@ contextBridge.exposeInMainWorld('pyrite', {
     onAvance: (cb) => escuchar('recorte:avance', cb),
   },
 
+  /** La story a medio armar. `onVaciar` llega al salir: hay que escribirla y contestar con `vaciado`. */
+  borrador: {
+    leer: () => call('borrador:leer'),
+    imagen: (id, bytes) => call('borrador:imagen', id, bytes),
+    guardar: (escena) => call('borrador:guardar', escena),
+    firme: () => call('borrador:firme'),
+    borrar: () => call('borrador:borrar'),
+    apartar: () => call('borrador:apartar'),
+    onVaciar: (cb) => escuchar('borrador:vaciar', cb),
+    vaciado: () => ipcRenderer.send('borrador:vaciado'),
+  },
+
   /** Actualizaciones: el estado entero llega en cada cambio (src/actualizador.cjs). */
   update: {
     estado: () => call('update:estado'),

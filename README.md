@@ -52,6 +52,9 @@ cuatro horas, las baja y entran al salir de Calco o al tocar «Reiniciar» en la
   Sin foto de fondo (por ejemplo, después de quitarle el fondo y pasarla a meme), el panel
   del fondo deja elegir el archivo: JPG pinta de negro lo de atrás y PNG (`calco_<fecha>.png`)
   lo deja transparente, con un damero en la vista previa. Con foto sale siempre JPG.
+- **Se guarda sola:** la story a medio armar queda en el disco un segundo después de cada cambio
+  y vuelve al abrir Calco, también si se cortó la luz. «Nueva» (Ctrl+N) vacía el lienzo para
+  empezar otra; Ctrl+Z trae la anterior.
 - **La bandeja:** la X esconde la ventana y Calco queda al lado del reloj, con la story como
   estaba. Para salir del todo: clic derecho en el ícono, «Salir». Se apaga en Ajustes → Programa.
 - Ctrl+Z / Ctrl+Y deshacen y rehacen, Supr borra, Ctrl+D duplica, las flechas empujan (Shift: más).
@@ -65,6 +68,7 @@ npm test        # las reglas del medio, el almacenamiento y el actualizador
 npm run humo    # arranca la app, carga una foto y un meme, los arrastra, exporta y mide la grilla
 npm run humo -- --capturas       # además deja PNGs en .capturas/ (cada estilo tal como sale en el JPG)
 npm run humo -- --portapapeles   # además prueba Pegar y Copiar: PISA tu portapapeles, respaldalo antes
+npm run humo:salida   # sale de Calco recién hecho un cambio y comprueba que quedó guardado
 npm run build   # el instalador en dist/
 ```
 
@@ -80,6 +84,7 @@ de actualización: «Calco X.Y.Z — qué trae».
 | `renderer/js/app.js` | El editor (gestos, panel, historial, teclado) y Ajustes |
 | `src/ipc.cjs` | Guardar el JPG o el PNG, copiarlo, mandarlo a Umbral y leer el portapapeles. Solo toca archivos `calco_*.jpg` o `.png` de su carpeta |
 | `src/recorte.cjs`, `renderer/js/recorte.js` | Quitar fondo: bajar y correr el modelo (main), y la máscara, la varita, la goma y el recuadre de la capa (renderer) |
+| `src/borrador.cjs`, `renderer/js/borrador.js` | La story a medio armar: la escena en un JSON y las imágenes aparte, cada una escrita una sola vez |
 | `src/bandeja.cjs` | El ícono de la bandeja y su menú |
 | `src/actualizador.cjs`, `renderer/js/actualizar.js` | Las actualizaciones con electron-updater, sobre los releases de este repo |
 | `renderer/js/marca.js` | La marca: la calcomanía con la esquina despegada |
@@ -91,4 +96,3 @@ Lo de Pyrite (la piel, el shell, los relevos, la escala entera) vive en `rendere
 ## Lo que todavía no tiene
 
 - GIFs animados: entra el primer cuadro.
-- Guardar la story a medio armar: si salís de Calco, se pierde (la X sola no: esconde).

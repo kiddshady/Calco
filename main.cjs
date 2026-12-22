@@ -45,6 +45,27 @@ const { keepAlive } = require('./src/recover.cjs');
 let saliendo = false;
 let cerrarAlTray = true;
 
+/* ── Salir sin perder la story ───────────────────────────────────────────────
+   El renderer guarda el borrador un segundo después de cada cambio. Al salir se
+   le pide lo que falte y se lo espera, con tope: si no contesta, se sale igual. */
+let vaciado = false;
+const TOPE_VACIAR = 5000;
+function vaciar() {
+  if (!win || win.isDestroyed() || win.webContents.isCrashed() || win.webContents.isLoading()) return Promise.resolve();
+  const wc = win.webContents;
+  return new Promise((listo) => {
+    const fin = () => { clearTimeout(t); ipcMain.off('borrador:vaciado', fin); wc.off('destroyed', fin); listo(); };
+    const t = setTimeout(fin, TOPE_VACIAR);
+    ipcMain.on('borrador:vaciado', fin);
+    wc.once('destroyed', fin);
+    wc.send('borrador:vaciar');
+  });
+}
+let saliendoYa = null;
+function salirGuardando() {
+  saliendoYa ??= vaciar().then(() => { vaciado = true; app.quit(); });
+}
+
 /* Tamaños en píxeles lógicos. 680×440 es con lo que nace: el editor quiere alto para la story. */
 const LOGICO_W = 680;
 const LOGICO_H = 440;
@@ -202,9 +223,12 @@ function createWindow(state, cfg) {
   win.on('resize', saveWindowState);
   win.on('move', saveWindowState);
   // Apagar o cerrar la sesión de Windows no pasa por la X: ahí se cierra de verdad.
-  win.on('query-session-end', () => { saliendo = true; });
+  win.on('query-session-end', () => { saliendo = true; vaciado = true; vaciar(); });
   win.on('close', (e) => {
-    if (saliendo || !cerrarAlTray || !bandeja.existe()) return;
+    if (saliendo || !cerrarAlTray || !bandeja.existe()) {
+      if (!vaciado) { e.preventDefault(); salirGuardando(); }
+      return;
+    }
     e.preventDefault();
     win.hide();
     avisarBandeja();
@@ -219,7 +243,7 @@ function createWindow(state, cfg) {
 
   keepAlive(win, { onGone: () => {
     if (Notification.isSupported()) {
-      new Notification({ title: 'Calco se recuperó de un error', body: 'La ventana se volvió a cargar. La story que estabas armando se perdió.',
+      new Notification({ title: 'Calco se recuperó de un error', body: 'La ventana se volvió a cargar, con la story como estaba hacía un momento.',
         icon: path.join(__dirname, 'build', 'icon.png'), silent: true }).show();
     }
   } });
@@ -332,5 +356,10 @@ app.on('activate', () => {
 /* Los cierres de verdad. `quitAndInstall` del actualizador dispara
    `before-quit`: sin esta línea la ventana se escondería en vez de cerrarse y
    la versión nueva no entraría nunca. */
-app.on('before-quit', () => { saliendo = true; });
+app.on('before-quit', (e) => {
+  saliendo = true;
+  if (vaciado || !win || win.isDestroyed()) return;
+  e.preventDefault();
+  salirGuardando();
+});
 app.on('will-quit', () => bandeja.destruir());

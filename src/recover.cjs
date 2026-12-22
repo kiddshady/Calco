@@ -5,8 +5,8 @@
    El renderer de la ventana es un proceso aparte, y se puede caer: falta de
    memoria, un fallo de la GPU, un bug de Chromium. Sin nadie escuchando, la
    ventana quedaba en blanco y muerta, y la única salida era cerrar la app y
-   volver a abrirla. Recargar la revive; la story que se estaba armando vive
-   solo en el renderer y se pierde: main.cjs lo avisa.
+   volver a abrirla. Recargar la revive, y la story vuelve del borrador
+   (src/borrador.cjs): main.cjs lo avisa.
 
    Con tope: si se cae más de `max` veces en `per` ms, algo la está tirando
    apenas arranca, y recargar sin fin sería un bucle que no deja ni cerrarla.

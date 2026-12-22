@@ -5,16 +5,14 @@
    nada: mientras baja y cuando está lista aparece un botón en la barra de
    abajo, un solo aviso cuando ya se bajó, y en Ajustes el estado con su botón.
 
-   Calco no guarda la story en ningún lado: reiniciar con algo armado lo
-   pierde, así que antes de hacerlo se pregunta.
+   Reiniciar no pierde nada: la story se guarda al salir y vuelve al abrir.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { avisar, confirmar } from './pyrite.js';
+import { avisar } from './pyrite.js';
 
 const api = window.pyrite?.update;
 let estado = null;
 let avisada = null;            // la versión de la que ya se avisó (un aviso por versión)
-let ocupada = () => false;     // la app dice si hay una story a medio armar
 const oyentes = new Set();
 
 const pct = (s) => Math.round((s.progreso?.pct || 0) * 100);
@@ -51,24 +49,11 @@ function alCambiar(s) {
   oyentes.forEach((fn) => fn(s));
 }
 
-async function reiniciar() {
-  if (ocupada()) {
-    const ok = await confirmar({
-      titulo: 'Reiniciar Calco',
-      texto: 'La story que estás armando no se guarda: si reiniciás ahora, se pierde. Exportala o copiala antes si la querés.',
-      si: 'Reiniciar igual',
-      peligro: true,
-    });
-    if (!ok) return;
-  }
-  api.instalar();
-}
-
 /** Lo que corresponde hacer ahora: bajar, reiniciar o buscar. */
 export function accionUpdate() {
   if (!api || !estado) return;
   if (estado.fase === 'disponible') api.descargar();
-  else if (estado.fase === 'listo') reiniciar();
+  else if (estado.fase === 'listo') api.instalar();
   else if (estado.fase !== 'buscando' && estado.fase !== 'descargando' && estado.fase !== 'sin-soporte') api.buscar({ manual: true });
 }
 
@@ -94,9 +79,8 @@ export function onUpdate(fn) {
   return () => oyentes.delete(fn);
 }
 
-export function iniciarActualizaciones({ hayTrabajo } = {}) {
+export function iniciarActualizaciones() {
   if (!api) return;
-  if (hayTrabajo) ocupada = hayTrabajo;
   document.getElementById('st-update')?.addEventListener('click', accionUpdate);
   api.onCambio(alCambiar);
   api.estado().then(alCambiar).catch(() => {});

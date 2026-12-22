@@ -13,6 +13,7 @@ import { esc, Icons, relevar, avisar, confirmar, iniciar, salir, paleta, paletaA
 import Router from './router.js';
 import { iniciarActualizaciones, vistaUpdate, accionUpdate, onUpdate } from './actualizar.js';
 import * as Recorte from './recorte.js';
+import * as Borrador from './borrador.js';
 import { PISTA_TEXTO, W, H, MX, MY, U, FORMATOS, ORDEN_FORMATOS, ARCHIVOS, AJUSTES_FONDO, tamanoDe, fijarTamano, ESTILOS, ORDEN_ESTILOS, ESTILOS_TEXTO, ORDEN_TEXTO, FUENTES, COLORES,
   caja, capaEn, contiene, local, imantar, manijas, pintar, rectFondo, margenTexto, anchoMinTexto, cargarFuentes, tieneNegrita } from './lienzo.js';
 
@@ -48,6 +49,7 @@ Icons.add7('tijera', ['#.....#', '.#...#.', '..#.#..', '...#...', '..#.#..', '##
 Icons.add7('varita', ['....#..', '...###.', '....#..', '...#...', '..#....', '.#.....', '#......']);
 Icons.add7('goma', ['....##.', '...####', '..#.###', '.#...#.', '.#..#..', '..##...', '#######']);
 Icons.add7('carpeta', ['.......', '###....', '#..####', '#.....#', '#.....#', '#.....#', '#######']);
+Icons.add7('nueva', ['#####..', '#...##.', '#....##', '#.....#', '#.....#', '#.....#', '#######']);
 Icons.add7('duplicar', ['.......', '####...', '#..####', '#..#..#', '####..#', '...#..#', '...####']);
 
 /* ── Historial: deshacer y rehacer ───────────────────────────────────────── */
@@ -89,6 +91,7 @@ function anotar() {
   let quedan = imagenes([...atras, previo]);
   while (atras.length > 3 && pesan(quedan) > TOPE_HISTORIAL) { atras.shift(); quedan = imagenes([...atras, previo]); }
   for (const b of habia) if (!quedan.has(b)) b.close?.();
+  guardarLuego();
 }
 
 /** Lo que se hace de a pasitos (la rueda, las flechas) es un solo paso de deshacer. */
@@ -112,6 +115,59 @@ function volver(desde, hacia) {
   sel = escena.capas[f.sel] || null;
   previo = foto();
   repintarTodo();
+  guardarLuego();
+}
+
+/* ── El borrador: la story a medio armar queda en el disco ───────────────────
+   Se guarda un segundo después de cada cambio, y lo que falte, al salir. */
+let borradorT = 0, borradorFallo = false;
+function guardarLuego() {
+  clearTimeout(borradorT);
+  borradorT = setTimeout(guardarBorrador, 1000);
+}
+async function guardarBorrador() {
+  clearTimeout(borradorT); borradorT = 0;
+  if (trazo) { guardarLuego(); return; }   // la imagen del trazo todavía cambia
+  try {
+    await Borrador.guardar(vacia() ? null : foto());
+    borradorFallo = false;
+  } catch (err) {
+    console.warn('[borrador]', err);
+    // Una vez por racha: con el disco lleno, avisar en cada cambio sería insoportable.
+    if (!borradorFallo) avisar(`La story no se está guardando: ${err.message}`, 'error');
+    borradorFallo = true;
+  }
+}
+
+async function recuperarBorrador() {
+  try {
+    const e = await Borrador.leer();
+    if (!e) return;
+    escena.fondo = e.fondo;
+    escena.capas = e.capas;
+    escena.formato = FORMATOS[e.formato] ? e.formato : 'story';
+    fijarTamano(e.w, e.h);
+    sel = escena.capas[e.sel] || null;
+    siguienteId = Math.max(0, ...escena.capas.map(c => c.id)) + 1;
+    // Recién cuando lleva un rato andando se da por buena (ver src/borrador.cjs).
+    setTimeout(() => Borrador.firme().catch(() => {}), 3000);
+  } catch (err) {
+    console.warn('[borrador]', err);
+    Object.assign(escena, { fondo: null, capas: [] });
+    const donde = await Borrador.apartar().catch(() => '');
+    setTimeout(() => avisar(`No se pudo abrir la última story: ${err.message}${donde ? `. Quedó en ${donde}` : ''}`, 'error'), 600);
+  }
+}
+
+/** Empezar otra. No pregunta: Ctrl+Z la trae de vuelta. */
+function nuevaStory() {
+  if (vacia()) return;
+  terminarTrazo();
+  Object.assign(escena, { fondo: null, capas: [] });
+  sel = null;
+  anotar();
+  if (Router.name !== 'editor') Router.go('editor'); else repintarTodo();
+  avisar('Lienzo vacío. Con Ctrl+Z vuelve la anterior');
 }
 
 /* ── El tamaño del documento ─────────────────────────────────────────────────
@@ -174,6 +230,7 @@ function sinNombre({ nombre, ...valores }) { return valores; }
 async function recibir(blob, { comoFondo = null } = {}) {
   let bmp;
   try { bmp = await bitmapDe(blob); } catch { avisar('Esa imagen no se pudo leer', 'error'); return; }
+  Borrador.recordar(bmp, blob);
   const fondo = comoFondo ?? (!escena.fondo && !escena.capas.length);
   if (fondo) ponerFondo(bmp); else nuevoMeme(bmp);
   anotar();
@@ -416,7 +473,7 @@ function alRueda(e) {
   const paso = e.deltaY < 0 ? 1 : -1;
   if (c) {
     if (c !== sel) { sel = c; pintarPanel(); }
-    if (e.altKey) c.rot = Math.max(-180, Math.min(180, c.rot + paso * 2));
+    if (e.altKey) c.rot = unaVuelta(c.rot + paso * 2);
     else if (c.tipo === 'texto') {
       const t = Math.round(Math.min(400 * U, Math.max(24 * U, c.tam * (1 + paso * 0.05))));
       if (c.anchoTexto) c.anchoTexto *= t / c.tam;
@@ -465,7 +522,12 @@ const rango = (id, rotulo, min, max, valor, sufijo = '') => `
     <input id="${id}" type="range" class="py-range" style="width:${max - min + 7}px" min="${min}" max="${max}" step="1" value="${valor}" data-sufijo="${sufijo}">
   </div>`;
 
-const giroVisible = r => Math.max(-45, Math.min(45, r));
+/* El giro llega a la vuelta entera en 120 píxeles: hasta 30° va de a uno, que es lo que más se
+   usa y pide precisión, y de ahí a 180° de a cinco. */
+const gradosDe = p => Math.sign(p) * (Math.abs(p) <= 30 ? Math.abs(p) : 30 + (Math.abs(p) - 30) * 5);
+const posGiro = g => Math.sign(g) * Math.round(Math.abs(g) <= 30 ? Math.abs(g) : 30 + (Math.abs(g) - 30) / 5);
+const rangoGiro = g => rango('cc-giro', 'Giro', -60, 60, posGiro(g), '°').replace(/(id="cc-giro-v">)[^<]*/, `$1${g}°`);
+const unaVuelta = g => (g > 180 ? g - 360 : g < -180 ? g + 360 : g);
 // El cuerpo del texto va de 32 a 192 píxeles con el lado corto en 1080: el deslizador, de 0 a 100.
 const tamVisible = c => Math.max(0, Math.min(100, Math.round((c.tam / U - 32) / 1.6)));
 
@@ -527,7 +589,7 @@ function htmlPropiedades() {
           ${interruptor('cc-caja', 'Caja', sel.caja, 'El texto sobre una plaquita, como en Instagram')}
           ${interruptor('cc-sombrita', 'Sombra', sel.sombra, 'Sombra suave abajo, como los subtítulos')}
         </div>
-        ${rango('cc-giro', 'Giro', -45, 45, giroVisible(sel.rot), '°')}
+        ${rangoGiro(sel.rot)}
       </div>`;
   }
   const herramientas = `
@@ -566,7 +628,7 @@ function htmlPropiedades() {
       ${restaurar}
       ${sel.recortado && sel.estilo !== 'polaroid' ? '' : rango('cc-radio', 'Esquinas', 0, 60, sel.radio)}
       ${rango('cc-sombra', 'Sombra', 0, 100, sel.sombra)}
-      ${rango('cc-giro', 'Giro', -45, 45, giroVisible(sel.rot), '°')}
+      ${rangoGiro(sel.rot)}
       <button class="py-btn py-sk ghost" id="cc-hacerfondo" data-pista="Pasa esta imagen a ser la foto de fondo">Usar de fondo</button>
     </div>`;
 }
@@ -574,7 +636,7 @@ function htmlPropiedades() {
 function marcarRango(r) {
   r.style.setProperty('--v', `${Number(r.value) - Number(r.min) + 3}px`);
   const v = $(`${r.id}-v`);
-  if (v) v.textContent = `${r.value}${r.dataset.sufijo}`;
+  if (v) v.textContent = `${r.id === 'cc-giro' ? sel.rot : r.value}${r.dataset.sufijo}`;
 }
 
 /** Los deslizadores siguen a lo que se hace con el mouse sobre el lienzo, sin repintar el panel. */
@@ -587,7 +649,7 @@ function sincronizarPanel() {
   };
   if (!sel) { if (escena.fondo) poner('cc-zoom', Math.round(escena.fondo.zoom * 100)); return; }
   poner('cc-goma-tam', gomaTam);
-  poner('cc-giro', giroVisible(sel.rot));
+  poner('cc-giro', posGiro(sel.rot));
   if (sel.tipo === 'texto') poner('cc-tam', tamVisible(sel));
   else poner('cc-ancho', Math.round((sel.ancho / W) * 100));
 }
@@ -608,14 +670,14 @@ function cablearPanel() {
     const r = $(id);
     if (!r) return;
     marcarRango(r);
-    r.addEventListener('input', () => { marcarRango(r); aplicar(Number(r.value)); pedir(); });
+    r.addEventListener('input', () => { aplicar(Number(r.value)); marcarRango(r); pedir(); });
     r.addEventListener('change', () => alSoltarlo());
   };
   conRango('cc-zoom', v => { escena.fondo.zoom = v / 100; });
   conRango('cc-ancho', v => { sel.ancho = Math.round((v / 100) * W); });
   conRango('cc-radio', v => { sel.radio = v; });
   conRango('cc-sombra', v => { sel.sombra = v; });
-  conRango('cc-giro', v => { sel.rot = v; });
+  conRango('cc-giro', v => { sel.rot = gradosDe(v); });
   conRango('cc-tam', v => {
     const t = (32 + v * 1.6) * U;
     if (sel.anchoTexto) sel.anchoTexto *= t / sel.tam;
@@ -715,6 +777,7 @@ function cablearPanel() {
     t.addEventListener('input', () => {
       sel.texto = t.value;
       pedir();
+      guardarLuego();
       const fila = document.querySelector(`#cc-lista .py-list__row[data-id="${sel.id}"] > span`);
       if (fila) fila.textContent = nombreCapa(sel);
     });
@@ -936,6 +999,7 @@ function empujar(dx, dy) {
 /* ── Vista: Editor ───────────────────────────────────────────────────────── */
 
 function pintarEstado() {
+  $('btn-nueva').disabled = vacia();
   const n = escena.capas.length;
   $('st-capas').textContent = n ? `${n} ${n === 1 ? 'capa' : 'capas'}` : 'Sin capas';
   $('st-foto').textContent = escena.fondo ? `Foto de ${escena.fondo.iw}×${escena.fondo.ih}` : 'Sin foto';
@@ -1051,6 +1115,7 @@ function cablearTeclado() {
     const enCampo = (e.target.tagName === 'INPUT' && e.target.type !== 'range') || e.target.tagName === 'TEXTAREA';
     const ctrl = e.ctrlKey || e.metaKey, tecla = e.key.toLowerCase();
     if (ctrl && tecla === 'o') { e.preventDefault(); elegirArchivo(true); return; }
+    if (ctrl && !e.shiftKey && tecla === 'n') { e.preventDefault(); nuevaStory(); return; }
     if (Router.name !== 'editor') return;
     if (trazo) { e.preventDefault(); return; }   // con la goma apoyada, el teclado espera
     // Estos dos andan también escribiendo un texto: es justo cuando uno termina.
@@ -1219,7 +1284,17 @@ async function arrancar() {
   // El documento nace con el último formato que se eligió.
   escena.formato = FORMATOS[estado.ajustes.formato] ? estado.ajustes.formato : 'story';
   fijarTamano(...tamanoDe(escena.formato, null));
+  await recuperarBorrador();
   previo = foto();
+  puente.borrador.onVaciar(async () => {
+    try {
+      anotarPendiente();
+      terminarTrazo();
+      if (borradorT) await guardarBorrador(); else await Borrador.enCurso();
+      await Borrador.firme();
+    } catch (err) { console.warn('[borrador]', err); }
+    puente.borrador.vaciado();
+  });
 
   Router.define({
     editor: { view: vistaEditor, titulo: 'Editor' },
@@ -1232,13 +1307,14 @@ async function arrancar() {
     if (item) Router.go(item.dataset.view);
   });
   $('btn-abrir').addEventListener('click', () => elegirArchivo(true));
+  $('btn-nueva').addEventListener('click', nuevaStory);
   $('btn-carpeta').addEventListener('click', () => puente.calco.carpeta().catch(err => avisar(`No se pudo abrir la carpeta: ${err.message}`, 'error')));
   cablearSoltar();
   cablearTeclado();
   pintarAtajos();
 
   $('rail-foot').textContent = `v${estado.info.version}`;
-  iniciarActualizaciones({ hayTrabajo: () => !vacia() });
+  iniciarActualizaciones();
   onUpdate(() => { if (Router.name === 'ajustes') pintarUpdate(); });
   pintarAspecto();
   pintarEstado();

@@ -65,6 +65,9 @@ async function fueraDeGrilla(nombre) {
   const r = await js(`const c = document.getElementById('cc-lienzo'); if (!c) return null; const b = c.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom];`);
   // El lienzo con su contorno y su sombra dura, en píxeles reales.
   const fuera = r ? r.map((v, i) => Math.round(v * z) + (i < 2 ? -2 * z : 4 * z)) : null;
+  // El largo del pulgar de una barra de desplazamiento lo calcula Chromium, y puede caer a mitad de
+  // un píxel lógico. Solo cuenta la que se ve: la de una lista que no entra.
+  const barras = (await js(`return [...document.querySelectorAll('.py-roll__in')].filter(e => e.scrollHeight > e.clientHeight).map(e => { const b = e.getBoundingClientRect(); return [b.right - 7, b.top, b.right, b.bottom]; })`)).map((b) => b.map((v) => v * z));
   await win.webContents.capturePage();   // la primera captura puede salir vacía
   await dormir(250);
   const img = await win.webContents.capturePage();
@@ -75,6 +78,7 @@ async function fueraDeGrilla(nombre) {
   for (let y = 0; y + z <= height; y += z) {
     for (let x = 0; x + z <= width; x += z) {
       if (fuera && x >= fuera[0] && x < fuera[2] && y >= fuera[1] && y < fuera[3]) continue;
+      if (barras.some((b) => x >= b[0] && x < b[2] && y >= b[1] && y < b[3])) continue;
       const o = (y * width + x) * 4;
       let parejo = true;
       for (let j = 0; j < z && parejo; j++) {
@@ -602,6 +606,47 @@ async function correr() {
   win.show();
   await dormir(400);
   ok('al volver, la story sigue armada', await js(`return Calco.escena.capas.length`) === capasAntes && capasAntes > 0);
+
+  console.log('\n6c. El giro del panel');
+  await js(`document.querySelector('#cc-lista .py-list__row[data-id="' + Calco.escena.capas[0].id + '"]').click()`);
+  await dormir(400);
+  const girar = (v) => js(`const r = document.getElementById('cc-giro'); r.value = ${v}; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change'));
+    return [Calco.sel.rot, document.getElementById('cc-giro-v').textContent]`);
+  ok('de punta a punta da la vuelta entera', String([await girar(-60), await girar(60)]) === '-180,-180°,180,180°', String(await girar(60)));
+  ok('y cerca del derecho va de a un grado', String([await girar(1), await girar(-7)]) === '1,1°,-7,-7°');
+  ok('el deslizador entra en el panel', await js(`return document.getElementById('cc-giro').getBoundingClientRect().right <= document.getElementById('cc-props').getBoundingClientRect().right - 4`));
+  const gr = await fueraDeGrilla(CAPTURAS && 'giro');
+  ok('y sigue en la grilla', gr.malos === 0, `${gr.malos} bloques, el primero en ${gr.primero}`);
+
+  console.log('\n6d. El borrador');
+  // Con una imagen recortada, un texto y una foto: los tres caminos por los que se guarda.
+  const resumen = () => js(`const e = Calco.escena, m = (b) => { const o = new OffscreenCanvas(24, 24).getContext('2d', { willReadFrequently: true }); o.drawImage(b, 0, 0, 24, 24); let s = 0; const d = o.getImageData(0, 0, 24, 24).data; for (let i = 0; i < d.length; i++) s = (s * 31 + d[i]) >>> 0; return s; };
+    return JSON.stringify({ t: Calco.tamano(), f: e.formato, fondo: e.fondo && { ...e.fondo, bmp: m(e.fondo.bmp) }, capas: e.capas.map(c => ({ ...c, bmp: c.bmp && m(c.bmp), origen: c.origen ? { ...c.origen, bmp: m(c.origen.bmp) } : null })) })`);
+  const cargada = async () => { for (let i = 0; i < 100; i++) { if (await js(`return !!window.Calco && !document.getElementById('boot-splash') && !!document.getElementById('cc-lienzo')`).catch(() => false)) return; await dormir(100); } };
+  await js(`const o = new OffscreenCanvas(300, 300), g = o.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 300, 300); g.fillStyle = '#c03030'; g.fillRect(90, 60, 100, 150);
+    await Calco.recibir(await o.convertToBlob());`);
+  await dormir(450);
+  await js(`document.getElementById('cc-varita').click()`);
+  await dormir(400);
+  await js(`const c = Calco.sel, h = c.ancho * c.ih / c.iw; await Calco.clicVarita(c.x - c.ancho / 2 + 6, c.y - h / 2 + 6, false);`);
+  await dormir(1800);
+  const armada = await resumen();
+  const dirB = path.join(DIR, 'borrador');
+  ok('un segundo después del cambio está en el disco', fs.existsSync(path.join(dirB, 'escena.json')) && armada.includes('"recortado":true'));
+  win.webContents.reload();
+  await dormir(500);
+  await cargada();
+  await dormir(600);
+  const traida = await resumen();
+  ok('al volver a cargar, la story es la misma, píxel por píxel', traida === armada, `\n${armada}\n${traida}`);
+  const clicNueva = () => js(`document.getElementById('btn-nueva').click()`);
+  await clicNueva();
+  await dormir(2000);
+  ok('Nueva vacía el lienzo, se apaga y no deja borrador', await js(`return !Calco.escena.fondo && !Calco.escena.capas.length && document.getElementById('btn-nueva').disabled`) && !fs.existsSync(dirB));
+  if (CAPTURAS) await fueraDeGrilla('nueva');
+  await tecla('Z', ['control']);
+  await dormir(1800);
+  ok('Ctrl+Z trae la anterior entera, y vuelve a guardarse', await resumen() === armada && fs.existsSync(path.join(dirB, 'escena.json')));
 
   console.log('\n7. La consola');
   ok('sin errores ni advertencias del renderer', consola.length === 0, consola.slice(0, 3).join(' · '));
