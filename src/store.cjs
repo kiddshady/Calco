@@ -188,10 +188,16 @@ async function loadSettings() {
 }
 
 /** Guarda un parche: solo las claves que mandás, el resto queda como estaba. */
-async function saveSettings(patch) {
-  const merged = withDefaults({ ...(await loadSettings()), ...patch });
-  await writeJSON(SETTINGS_FILE, merged);
-  return merged;
+let colaAjustes = Promise.resolve();
+function saveSettings(patch) {
+  // De a uno: dos parches a la vez leían lo mismo y el segundo borraba al primero.
+  const tarea = colaAjustes.then(async () => {
+    const merged = withDefaults({ ...(await loadSettings()), ...patch });
+    await writeJSON(SETTINGS_FILE, merged);
+    return merged;
+  });
+  colaAjustes = tarea.catch(() => {});
+  return tarea;
 }
 
 /* ── Documento suelto ────────────────────────────────────────────────────────

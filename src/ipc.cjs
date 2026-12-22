@@ -107,7 +107,15 @@ async function guardar(bytes) {
   await fsp.mkdir(carpetaSalida(), { recursive: true });
   let file = path.join(carpetaSalida(), `calco_${sello()}.${ext}`);
   for (let n = 2; fs.existsSync(file); n++) file = path.join(carpetaSalida(), `calco_${sello()}_${n}.${ext}`);
-  await fsp.writeFile(file, buf);
+  // Al lado y después el nombre bueno: un corte no deja una imagen a medias.
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    await fsp.writeFile(tmp, buf);
+    await fsp.rename(tmp, file);
+  } catch (err) {
+    await fsp.rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
   return file;
 }
 
@@ -128,10 +136,12 @@ function registerCalco() {
     if (error) throw new Error(error);
     return true;
   });
-  handle('calco:umbral', (file) => {
+  handle('calco:umbral', async (file) => {
     const f = propio(file);
     if (!fs.existsSync(UMBRAL)) throw new Error('no encontré Umbral instalada');
-    spawn(UMBRAL, [f], { detached: true, stdio: 'ignore' }).unref();
+    const p = spawn(UMBRAL, [f], { detached: true, stdio: 'ignore' });
+    await new Promise((r, x) => { p.once('spawn', r); p.once('error', x); });
+    p.unref();
     return true;
   });
   // Desde Electron 44 el clipboard del main es el de la web: sin readImage ni writeImage.

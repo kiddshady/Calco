@@ -27,13 +27,14 @@
    dejarían la escala en un valor cualquiera.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-const { app, BrowserWindow, ipcMain, screen, shell, Menu, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, shell, Menu, Notification, dialog } = require('electron');
 const path = require('path');
 const ipc = require('./src/ipc.cjs');
 const store = require('./src/store.cjs');
 const PALETAS = require('./src/paletas.json');
 const bandeja = require('./src/bandeja.cjs');
 const actualizador = require('./src/actualizador.cjs');
+const { keepAlive } = require('./src/recover.cjs');
 
 /* ── La X esconde ────────────────────────────────────────────────────────────
    Con `cerrarAlTray` (Ajustes → Programa, prendido de fábrica) la X esconde la
@@ -216,6 +217,13 @@ function createWindow(state, cfg) {
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 
+  keepAlive(win, { onGone: () => {
+    if (Notification.isSupported()) {
+      new Notification({ title: 'Calco se recuperó de un error', body: 'La ventana se volvió a cargar. La story que estabas armando se perdió.',
+        icon: path.join(__dirname, 'build', 'icon.png'), silent: true }).show();
+    }
+  } });
+
   win.on('closed', () => { win = null; });
 }
 
@@ -250,6 +258,13 @@ ipcMain.handle('win:set-scale', async (_e, z) => {
   return { z: escala, s: factor };
 });
 
+/* Sin ventana no hay dónde avisar, y el proceso quedaba vivo e invisible. */
+function noArranco(err) {
+  console.error('[calco] no pudo abrir', err);
+  if (!process.env.CALCO_DATA) dialog.showErrorBox('Calco no pudo abrir', String(err?.message || err));
+  app.exit(1);
+}
+
 async function abrir() {
   const cfg = await store.loadSettings();
   cerrarAlTray = cfg.cerrarAlTray !== false;
@@ -275,7 +290,7 @@ async function avisarBandeja() {
 
 /** Trae la ventana al frente: desde la bandeja o desde un segundo arranque. */
 function mostrarVentana() {
-  if (!win || win.isDestroyed()) { abrir(); return; }
+  if (!win || win.isDestroyed()) { abrir().catch(noArranco); return; }
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -304,14 +319,14 @@ app.whenReady().then(async () => {
   actualizador.iniciar(() => win, { autoDescargar: true });
   setTimeout(() => actualizador.buscar({ manual: false }), 6000);
   setInterval(() => actualizador.buscar({ manual: false }), 4 * 60 * 60 * 1000);
-});
+}).catch(noArranco);
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) abrir();
+  if (BrowserWindow.getAllWindows().length === 0) abrir().catch(noArranco);
 });
 
 /* Los cierres de verdad. `quitAndInstall` del actualizador dispara

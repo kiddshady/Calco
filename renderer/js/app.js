@@ -237,7 +237,7 @@ async function alCelu() {
   if (!file) return;
   try {
     await puente.calco.umbral(file);
-    avisar('Mandada al celu por Umbral');
+    avisar('Guardada y puesta en Umbral para el celu');
   } catch (err) {
     avisar(`Guardada, pero no llegó a Umbral: ${err.message}`, 'error');
   }
@@ -832,8 +832,10 @@ async function quitarFondo() {
       try { await puente.recorte.bajar(); } finally { soltar(); }
     }
     marcarRecorte('Recortando');
+    const bmp = c.bmp;
     const { cambios } = await Recorte.conIA(c, rgba => puente.recorte.correr(rgba));
-    if (!escena.capas.includes(c)) return;   // la borraron mientras tanto
+    // La borraron, deshicieron o la cambiaron mientras tanto: esa máscara ya no es de esta imagen.
+    if (!escena.capas.includes(c) || c.bmp !== bmp) { avisar('El meme cambió mientras tanto: quitale el fondo de nuevo', 'error'); return; }
     if (!cambios) { avisar('No encontré nada que dejar en esa imagen', 'error'); return; }
     Object.assign(c, cambios);
     anotar();
@@ -868,6 +870,7 @@ function pasarAMeme() {
 async function clicVarita(px, py, todo) {
   const c = sel;
   if (!varitaOn || !c || c.tipo !== 'meme' || !contiene(c, px, py)) return false;
+  if (recortando) { avisar('Esperá a que termine de quitar el fondo', 'error'); return true; }
   const p = Recorte.pixelDe(c, ...local(c, px, py));
   if (!p) return true;
   const { cambios, borrados } = await Recorte.varita(c, p[0], p[1], tolerancia, todo);
@@ -1048,13 +1051,15 @@ function cablearTeclado() {
     const enCampo = (e.target.tagName === 'INPUT' && e.target.type !== 'range') || e.target.tagName === 'TEXTAREA';
     const ctrl = e.ctrlKey || e.metaKey, tecla = e.key.toLowerCase();
     if (ctrl && tecla === 'o') { e.preventDefault(); elegirArchivo(true); return; }
-    if (Router.name !== 'editor' || enCampo) return;
+    if (Router.name !== 'editor') return;
     if (trazo) { e.preventDefault(); return; }   // con la goma apoyada, el teclado espera
+    // Estos dos andan también escribiendo un texto: es justo cuando uno termina.
+    if (ctrl && !e.shiftKey && tecla === 's') { e.preventDefault(); exportar(); return; }
+    if (ctrl && e.shiftKey && tecla === 'c') { e.preventDefault(); copiar(); return; }
+    if (enCampo) return;
     if (ctrl && tecla === 'v') { e.preventDefault(); pegar(); }
     else if (ctrl && tecla === 'z' && !e.shiftKey) { e.preventDefault(); volver(atras, adelante); }
     else if (ctrl && (tecla === 'y' || (tecla === 'z' && e.shiftKey))) { e.preventDefault(); volver(adelante, atras); }
-    else if (ctrl && tecla === 's') { e.preventDefault(); exportar(); }
-    else if (ctrl && e.shiftKey && tecla === 'c') { e.preventDefault(); copiar(); }
     else if (ctrl && tecla === 'd') { e.preventDefault(); duplicar(); }
     else if (ctrl && tecla === 't') { e.preventDefault(); nuevoTexto(); }
     else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); borrar(); }

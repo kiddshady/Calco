@@ -89,6 +89,10 @@ ok('el id siguiente sigue la cuenta', (await col.nextId('n')) === 'n-0004');
 await col.remove('n-0002');
 ok('borrar saca de la lista', (await col.list()).length === 2);
 
+await Promise.all([store.saveSettings({ movimiento: 'suave' }), store.saveSettings({ escala: 3 })]);
+const dos = await store.loadSettings();
+ok('dos ajustes guardados a la vez no se pisan', dos.movimiento === 'suave' && dos.escala === 3, JSON.stringify(dos));
+
 console.log('\n6. Un id no puede escapar de la carpeta de datos');
 for (const malo of ['../fuera', 'a/b', '..\\..\\x', '', 'con espacio', '.oculto']) {
   let tiro = false;

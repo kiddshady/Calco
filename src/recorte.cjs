@@ -55,6 +55,9 @@ function bajar(alAvanzar = () => {}) {
     const hash = crypto.createHash('sha256');
     const salida = fs.createWriteStream(parte);
     let llegaron = 0, ultimo = 0;
+    // Un disco lleno llega por acá, no por write(): sin escucharlo tiraba la app abajo.
+    const roto = new Promise((_, x) => salida.once('error', x));
+    roto.catch(() => {});
     try {
       const lector = res.body.getReader();
       for (;;) {
@@ -62,15 +65,15 @@ function bajar(alAvanzar = () => {}) {
         if (done) break;
         hash.update(value);
         llegaron += value.length;
-        if (!salida.write(value)) await new Promise((r) => salida.once('drain', r));
+        if (!salida.write(value)) await Promise.race([roto, new Promise((r) => salida.once('drain', r))]);
         const pct = Math.floor((llegaron / MODELO.bytes) * 100);
         if (pct !== ultimo) { ultimo = pct; alAvanzar(pct); }
       }
-      await new Promise((r, x) => salida.end((e) => (e ? x(e) : r())));
+      await Promise.race([roto, new Promise((r, x) => salida.end((e) => (e ? x(e) : r())))]);
     } catch (err) {
-      salida.destroy();
-      await fsp.rm(parte, { force: true });
-      throw err;
+      if (!salida.closed) await new Promise((r) => { salida.once('close', r); salida.destroy(); });
+      await fsp.rm(parte, { force: true }).catch(() => {});
+      throw err.code === 'ENOSPC' ? new Error('no queda lugar en el disco') : err;
     }
     if (llegaron !== MODELO.bytes || hash.digest('hex') !== MODELO.sha256) {
       await fsp.rm(parte, { force: true });
@@ -122,12 +125,17 @@ function recortar(rgba) {
     for (let i = 0; i < n; i++) {
       for (let c = 0; c < 3; c++) t[c * n + i] = (px[i * 4 + c] / 255 - MEDIA[c]) / DESVIO[c];
     }
-    const s = await abrir();
-    const out = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', t, [1, 3, LADO, LADO]) });
+    // La cuenta para soltarla se frena mientras trabaja: si no, un recorte que
+    // empezaba justo antes de los dos minutos se quedaba sin sesión.
+    clearTimeout(soltarT);
+    let s, out;
+    try {
+      s = await abrir();
+      out = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', t, [1, 3, LADO, LADO]) });
+    } finally { soltarLuego(); }
     const logits = out[s.outputNames[0]].data;
     const mascara = new Uint8Array(n);
     for (let i = 0; i < n; i++) mascara[i] = Math.round(255 / (1 + Math.exp(-logits[i])));
-    soltarLuego();
     return { mascara, dispositivo };
   });
   cola = tarea.catch(() => {});

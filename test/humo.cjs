@@ -320,6 +320,16 @@ async function correr() {
     ok('de 1080×1920', t.width === 1080 && t.height === 1920, JSON.stringify(t));
     if (CAPTURAS) fs.copyFileSync(path.join(SALIDA, jpg), path.join(CAPTURAS, 'exportada.jpg'));
   }
+  // Recién escrito el texto, con el cursor todavía en el campo, Ctrl+S guarda igual.
+  const antesS = new Set(fs.readdirSync(SALIDA));
+  await dormir(1100);   // el nombre va por segundo
+  await js(`document.getElementById('cc-texto').focus()`);
+  await tecla('S', ['control']);
+  let deS = [];
+  for (let i = 0; i < 40 && !deS.length; i++) { await dormir(100); deS = fs.readdirSync(SALIDA).filter((f) => !antesS.has(f)); }
+  ok('Ctrl+S exporta con el foco en el campo de texto', deS.length === 1 && deS[0].endsWith('.jpg'), deS.join());
+  for (const f of deS) fs.rmSync(path.join(SALIDA, f));
+  await js(`document.getElementById('cc-texto').blur()`);
   // No se toca: abriría una ventana del Explorador en tu pantalla.
   ok('el rail ofrece Abrir carpeta, con su ícono', await js(`const b = document.getElementById('btn-carpeta'); return b?.textContent === 'Abrir carpeta' && !!b.querySelector('.py-ico[data-i="carpeta"]') && typeof window.pyrite.calco.carpeta === 'function'`));
   ok('los dos botones del rail entran enteros', await js(`return [...document.querySelectorAll('.py-rail__top .py-btn')].every(b => b.scrollWidth <= b.clientWidth)`), await js(`return JSON.stringify([...document.querySelectorAll('.py-rail__top .py-btn')].map(b => [b.scrollWidth, b.clientWidth]))`));
